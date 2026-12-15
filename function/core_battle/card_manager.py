@@ -118,8 +118,8 @@ def is_obstacle_card(card_name):
 #     print(f"{card_name} 不是特殊卡，未找到匹配文件。")
 
 class CardManager(QThread):
-    # 注册信号
-    signal_change_card_plan = pyqtSignal()
+    # 注册信号, 携带房主检测到的新波次
+    signal_change_card_plan = pyqtSignal(int)
     signal_used_key = pyqtSignal()
     signal_stop = pyqtSignal()
 
@@ -527,20 +527,35 @@ class CardManager(QThread):
 
         CUS_LOGGER.info("[战斗执行器] CardManager - stop_use_card - 结束")
 
-    def change_card_plan(self):
-        """如果战斗方案发生了变更"""
+    def change_card_plan(self, wave: int):
+        """
+        房主检测到新波次: 由 manager 统一下发到每个 FAA 判断是否需要变阵.
+        波次由信号携带并同步写入, 不再依赖各检测线程各自识图后等待 wave 对齐.
+        """
+        # 先判断是否有号需要变阵, 无方案波次只同步 wave 不重建线程,
+        # 避免 start_time 被无谓重置导致该波次的定时事件全部立即触发.
+        any_need_change = any(
+            self.faa_dict[pid].has_wave_plan(wave=wave) for pid in self.pid_list
+        )
 
+        if not any_need_change:
+            for pid in self.pid_list:
+                self.faa_dict[pid].wave = wave
+            CUS_LOGGER.info(f"[战斗执行器] 新波次:{wave} 无变阵方案, 仅同步波次")
+            return
+
+        # 停止子线程后再应用变阵, 保证铲卡操作不与用卡线程并发
+        self.stop_sub_threads()
+        for pid in self.pid_list:
+            self.faa_dict[pid].apply_wave(wave=wave)
+
+        # 变阵后新方案从本波次重新开始, 重置计时基准
         self.start_time = time.time()
 
-        # 注意线程同步问题. 需要确保两个FAA都已经完成了波次检测, 并完成了对应的方案切换后, 再进行重载.
-        if self.is_group:
-            for i in range(50):
-                if self.faa_dict[1].wave != self.faa_dict[2].wave:
-                    time.sleep(0.1)
-
-        self.stop_sub_threads()
         self.init_from_battle_plan()
         self.start_sub_threads()
+
+        CUS_LOGGER.info(f"[战斗执行器] 新波次:{wave} 变阵完成")
 
     def set_is_used_key_true(self):
         """
@@ -865,12 +880,14 @@ class ThreadCheckTimer(QThread):
             raw_range=[0, 0, 950, 600],
         )
 
-        # 尝试检测变阵 注意仅主号完成该操作 操作的目标是manager实例对象
-        result = self.faa.check_wave(img=game_image)
-        if result:
-            if self.faa.is_main:
-                self.running = False
-                self.signal_change_card_plan.emit()
+        # 仅房主识图检测波次变化; 变阵判断由 CardManager 统一下发到每个 FAA
+        # 副号不自行改 wave, 避免各自识图不同步导致变阵失效
+        if self.faa.is_main:
+            new_wave = self.faa.detect_wave(img=game_image)
+            if new_wave is not None:
+                # 不置 running=False: 无变阵波次不会重建线程, 主线程需继续运行.
+                # 有变阵时由 manager 的 stop_sub_threads 统一停线程.
+                self.signal_change_card_plan.emit(new_wave)
                 return
 
         # 每次检测都刷新卡片状态并重新装填队列，放卡后的随机等待不改变检测频率。

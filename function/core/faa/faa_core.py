@@ -146,6 +146,7 @@ class FAABase:
         self.fire_elemental_1000 = False
         self.smoothie_usable = 1
         self.wave = 0
+        self.wave_detect_fail_rounds = 0
         self.start_time = 0
         self.player_locations = []  # 战斗开始放人物的 位置代号
         self.shovel_locations = []  # 放铲子的 位置代号

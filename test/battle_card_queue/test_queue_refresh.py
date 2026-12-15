@@ -47,7 +47,7 @@ class BattleQueueRefreshTest(unittest.TestCase):
             handle_360=player + 10,
             check_end=Mock(return_value=False),
             use_key=Mock(return_value=False),
-            check_wave=Mock(return_value=False),
+            detect_wave=Mock(return_value=None),
             update_fire_elemental_1000=Mock(),
             use_gem_skill=Mock(),
             auto_pickup=Mock(),
@@ -113,6 +113,22 @@ class BattleQueueRefreshTest(unittest.TestCase):
         timer.check()
         card_queue.init_card_queue.assert_not_called()
         timer.signal_stop.emit.assert_called_once()
+
+    def test_main_detects_new_wave_and_emits_with_wave_number(self):
+        timer, card_queue = self.make_timer(1)
+        timer.faa.detect_wave.return_value = 4
+        timer.check()
+        timer.signal_change_card_plan.emit.assert_called_once_with(4)
+        card_queue.init_card_queue.assert_not_called()
+        self.assertTrue(timer.running)
+
+    def test_non_main_does_not_detect_wave(self):
+        timer, card_queue = self.make_timer(2)
+        timer.faa.is_main = False
+        timer.check()
+        timer.faa.detect_wave.assert_not_called()
+        timer.signal_change_card_plan.emit.assert_not_called()
+        card_queue.init_card_queue.assert_called_once()
 
 
 if __name__ == "__main__":
