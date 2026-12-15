@@ -30,6 +30,7 @@ class FAABattle:
         self.fire_elemental_1000 = False
         self.smoothie_usable = self.player == 1
         self.wave = 0  # 当前波次归零
+        self.wave_detect_fail_rounds = 0  # 连续识图失败轮数
         self.start_time = time.time()
         # 获取所有定时宝石事件
         gem_events = [e for e in self.battle_plan["events"] if e["action"]["type"] == "insert_use_gem"]
@@ -240,31 +241,56 @@ class FAABattle:
 
         return True if result else False
 
-    def check_wave(self: "FAA", img=None) -> bool:
-        """识图检测目前的波次"""
+    def detect_wave(self: "FAA", img=None) -> int | None:
+        """
+        识图检测波次变化, 由房主的检测线程调用.
+        识图失败或波次未变时返回 None, 不修改任何状态.
+        """
 
         new_wave = self.match_wave(img=img)
 
-        # 如果检测失败，使用当前波次
+        # 识图失败常见于 Boss 战或选钥匙界面, 持续失败才提示一次
         if not new_wave:
-            new_wave = self.wave
+            self.wave_detect_fail_rounds += 1
+            if self.wave_detect_fail_rounds == 60:
+                CUS_LOGGER.warning(
+                    f"[{self.player}P] 连续约30秒未能识别波次, 若正处于长时间Boss战可忽略"
+                )
+            return None
+        self.wave_detect_fail_rounds = 0
 
-        # 波次无变化
         if self.wave == new_wave:
-            return False
+            return None
 
-        # 新波次无方案
+        # 立即更新波次, 使下一轮检测不会重复发射信号
+        self.wave = new_wave
+        return new_wave
+
+    def has_wave_plan(self: "FAA", wave: int) -> bool:
+        """该波次是否配置了变阵方案, 供 CardManager 判断是否需要重建线程"""
+        return any(
+            e["trigger"]["wave_id"] == wave
+            for e in self.battle_plan["events"]
+            if e["action"]["type"] == "loop_use_cards"
+        )
+
+    def apply_wave(self: "FAA", wave: int) -> bool:
+        """
+        按指定波次应用变阵, 由 CardManager 停掉子线程后统一下发.
+        无论该波次是否有变阵方案都更新 self.wave; 返回是否实际更换了卡牌方案.
+        """
+
         wave_ids = [
             e["trigger"]["wave_id"] for e in self.battle_plan["events"]
             if e["action"]["type"] == "loop_use_cards"
         ]
 
-        if new_wave not in wave_ids:
-            CUS_LOGGER.debug(f"[{self.player}P] 当前波次:{new_wave}, 已检测到转变, 但该波次无变阵方案")
-            self.wave = new_wave
+        if wave not in wave_ids:
+            CUS_LOGGER.debug(f"[{self.player}P] 当前波次:{wave}, 已检测到转变, 但该波次无变阵方案")
+            self.wave = wave
             return False
 
-        CUS_LOGGER.info(f"[{self.player}P] 当前波次:{new_wave}, 已检测到转变, 即将启动变阵方案")
+        CUS_LOGGER.info(f"[{self.player}P] 当前波次:{wave}, 已检测到转变, 即将启动变阵方案")
 
         # 备份旧方案
         plans = {
@@ -273,7 +299,7 @@ class FAABattle:
         }
 
         # 重载战斗方案
-        self.init_battle_plan_card(wave=new_wave)
+        self.init_battle_plan_card(wave=wave)
 
         # 获取新方案
         plans["new"] = copy.deepcopy(self.battle_plan_card)
@@ -318,7 +344,7 @@ class FAABattle:
         self.use_shovel_all(need_lock=True)
 
         # 更新变量
-        self.wave = new_wave
+        self.wave = wave
         return True
 
     def match_wave(self: "FAA", img=None):
