@@ -4,14 +4,13 @@ import os
 import re
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QAbstractTableModel, QModelIndex, QTimer, Qt
+from PyQt6.QtCore import QAbstractTableModel, QItemSelectionModel, QModelIndex, QTimer, Qt
 from PyQt6.QtGui import QColor, QFont, QIcon
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -28,6 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from function.core import stage_plan_config as stage_plan_store
 from function.globals import EXTRA
 from function.globals.get_paths import PATHS
 from function.scattered.get_list_battle_plan import get_list_battle_plan, get_list_tweak_plan
@@ -188,6 +188,13 @@ data_dict = {
     "其他": [
         ["悬赏关卡", "OR-0-? (1-4)"], ["公会副本", "GD-0-? (1-4)"],
         ["生肖副本", "CZ-0-? (1-4)"], ["欢乐假期", "HH-0-0"], ["巅峰对决", "WB-0-0"],
+    ],
+    "世界boss": [
+        ["暴食魔王-火护盾", "WB-1-1"], ["暴食魔王-石护盾", "WB-1-2"], ["暴食魔王-荷包蛋", "WB-1-3"],
+        ["贪婪魔王-瞌睡虫", "WB-2-1"], ["贪婪魔王-灯光秀", "WB-2-2"], ["贪婪魔王-丑气球", "WB-2-3"],
+        ["傲慢魔王-火焰杯", "WB-3-1"], ["傲慢魔王-丰收季", "WB-3-2"], ["傲慢魔王-炸丸子", "WB-3-3"],
+        ["懒惰魔王-石护盾", "WB-4-1"], ["懒惰魔王-荷包蛋", "WB-4-2"], ["懒惰魔王-炸丸子", "WB-4-3"],
+        ["欲望魔王-石护盾", "WB-5-1"], ["欲望魔王-食之灵", "WB-5-2"], ["欲望魔王-荷包蛋", "WB-5-3"],
     ],
 }
 
@@ -543,7 +550,8 @@ class StagePlanTableModel(QAbstractTableModel):
                     setattr(stage, key, item)
                 stage.override = True
             setattr(stage, field, value)
-            if self._fields(stage) == self._fields(self.global_plan):
+            # 设了跳过的关卡必须保留独立记录，否则保存时会整条丢失，运行时仍会打这关
+            if not stage.skip and self._fields(stage) == self._fields(self.global_plan):
                 stage.override = False
         else:
             if role == Qt.ItemDataRole.CheckStateRole:
@@ -816,8 +824,10 @@ class QMWEditorOfStagePlan(QMainWindow):
         self.setWindowTitle("全局方案&战斗方案编辑")
         self.resize(1500, 720)
 
-        self._current_file: str = ""  # 当前编辑的 stage_plan JSON 路径
-        self._config_names = self._list_config_names()
+        self._store = stage_plan_store.load(write_back=True)
+        self._current_plan: dict = stage_plan_store.active_plan(self._store)
+        self._config_names = [p.get("name", stage_plan_store.DEFAULT_PLAN_NAME)
+                              for p in self._store["plans"]]
         self._name_map = load_stage_name_map()
         self._battle_plan_names = self._safe_plan_names(get_list_battle_plan)
         self._tweak_plan_names = self._safe_plan_names(get_list_tweak_plan)
@@ -839,32 +849,8 @@ class QMWEditorOfStagePlan(QMainWindow):
         except OSError:
             return []
 
-    @staticmethod
-    def _list_config_names() -> list[str]:
-        """列出 stage_plan 目录下所有 JSON 方案名（不含扩展名）。"""
-        folder = PATHS["stage_plan"]
-        if not os.path.isdir(folder):
-            return []
-        return sorted(
-            os.path.splitext(name)[0]
-            for name in os.listdir(folder)
-            if name.lower().endswith(".json")
-        )
-
-    @staticmethod
-    def _config_path(name: str) -> str:
-        return os.path.join(PATHS["stage_plan"], name + ".json")
-
-    @staticmethod
-    def _active_plan_name() -> str:
-        path = os.path.join(PATHS["config"], "settings.json")
-        try:
-            with EXTRA.FILE_LOCK:
-                with open(path, "r", encoding="UTF-8") as file:
-                    data = json.load(file)
-        except (OSError, json.JSONDecodeError):
-            return ""
-        return data.get("base_settings", {}).get("stage_plan", "")
+    def _active_plan_name(self) -> str:
+        return stage_plan_store.active_plan(self._store).get("name", stage_plan_store.DEFAULT_PLAN_NAME)
 
     def _refresh_active_button(self) -> None:
         current = self.config_combo.currentText()
@@ -904,10 +890,7 @@ class QMWEditorOfStagePlan(QMainWindow):
         self.setCentralWidget(main_widget)
 
         if self._config_names:
-            # 优先呈现 settings.json 里设为活跃的总表，找不到时回退第一份
             active_name = self._active_plan_name()
-            if active_name not in self._config_names:
-                active_name = self._config_names[0]
             self.config_combo.blockSignals(True)
             self.config_combo.setCurrentText(active_name)
             self.config_combo.blockSignals(False)
@@ -963,10 +946,7 @@ class QMWEditorOfStagePlan(QMainWindow):
         self.btn_delete_config.clicked.connect(self._delete_config)
         self.btn_save = QPushButton("保存")
         self.btn_save.clicked.connect(self._save_config)
-        self.btn_save_as = QPushButton("另存为")
-        self.btn_save_as.clicked.connect(self._save_as_config)
-        for btn in (self.btn_new_config, self.btn_rename_config, self.btn_delete_config,
-                    self.btn_save, self.btn_save_as):
+        for btn in (self.btn_new_config, self.btn_rename_config, self.btn_delete_config, self.btn_save):
             bar.addWidget(btn)
         bar.addStretch(1)
         return bar
@@ -1044,6 +1024,12 @@ class QMWEditorOfStagePlan(QMainWindow):
         self._update_page_buttons()
 
     def _flip_page(self, category_index: int, delta: int):
+        # 翻页后行号指向不同关卡，先清除该类别的选区，避免误同步
+        selection_model = self.view.selectionModel()
+        if selection_model is not None:
+            for selected in list(selection_model.selectedIndexes()):
+                if selected.column() // SUBCOLS == category_index:
+                    selection_model.select(selected, QItemSelectionModel.SelectionFlag.Deselect)
         cat = self.model.categories[category_index]
         self.model.set_page(category_index, cat.page + delta)
 
@@ -1082,20 +1068,14 @@ class QMWEditorOfStagePlan(QMainWindow):
 
     # ---- 配置读写 ----
     def _load_config(self, name: str) -> None:
-        """从 stage_plan/<name>.json 载入总表。"""
-        path = self._config_path(name)
-        if not os.path.isfile(path):
+        """从当前 plans 数组按名字载入总表。"""
+        plan = next((p for p in self._store["plans"]
+                     if p.get("name") == name), None)
+        if plan is None:
             return
-        try:
-            with EXTRA.FILE_LOCK:
-                with open(path, "r", encoding="UTF-8") as file:
-                    data = json.load(file)
-        except (OSError, json.JSONDecodeError):
-            QMessageBox.warning(self, "提示", f"无法读取总表「{name}」。")
-            return
-        self._current_file = path
-        self.model.apply_global(data)
-        self.model.apply_stages(data)
+        self._current_plan = plan
+        self.model.apply_global(plan)
+        self.model.apply_stages(plan)
         self.model.refresh_all()
         self._sync_global_widgets()
         self.setWindowTitle(f"全局方案&战斗方案编辑 - {name}")
@@ -1112,41 +1092,26 @@ class QMWEditorOfStagePlan(QMainWindow):
             combo.setCurrentText(getattr(g, field))
             combo.blockSignals(False)
 
-    def _do_save(self, path: str) -> bool:
+    def _write_current_to_plan(self) -> None:
         data, missing = self.model.export()
         if missing:
             names = "、".join(sorted(set(missing)))
             QMessageBox.warning(self, "方案名找不到", f"以下方案名找不到对应方案，已回退默认：\n{names}")
-        try:
-            with EXTRA.FILE_LOCK:
-                with open(path, "w", encoding="UTF-8") as file:
-                    json.dump(data, file, ensure_ascii=False, indent=4)
-        except OSError:
-            QMessageBox.warning(self, "提示", "保存失败。")
-            return False
-        self._current_file = path
-        QMessageBox.information(self, "成功", "总表已保存~")
-        return True
+        name = self._current_plan.get("name", stage_plan_store.DEFAULT_PLAN_NAME)
+        data["name"] = name
+        plans = self._store["plans"]
+        idx = plans.index(self._current_plan) if self._current_plan in plans else 0
+        plans[idx] = data
+        self._current_plan = data
 
     def _save_config(self):
-        if not self._current_file:
-            QMessageBox.information(self, "提示", "请先选择或另存为一个总表。")
+        self._write_current_to_plan()
+        try:
+            stage_plan_store.save(self._store)
+        except OSError:
+            QMessageBox.warning(self, "提示", "保存失败。")
             return
-        self._do_save(self._current_file)
-
-    def _save_as_config(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "另存为总表", PATHS["stage_plan"], "JSON Files (*.json)")
-        if not path:
-            return
-        path = os.path.splitext(path)[0] + ".json"
-        if not self._do_save(path):
-            return
-        name = os.path.splitext(os.path.basename(path))[0]
-        if name not in [self.config_combo.itemText(i) for i in range(self.config_combo.count())]:
-            self.config_combo.addItem(name)
-        self.config_combo.setCurrentText(name)
-        self._refresh_active_button()
+        QMessageBox.information(self, "成功", "总表已保存~")
 
     def _on_config_changed(self, name: str):
         self._refresh_active_button()
@@ -1155,97 +1120,65 @@ class QMWEditorOfStagePlan(QMainWindow):
         self._load_config(name)
 
     def _set_active(self):
-        """把当前总表写入 settings.json 的 base_settings.stage_plan。"""
+        """把当前方案设为活跃（写 stage_plan.json 的 active index）。"""
         name = self.config_combo.currentText()
-        if not name:
+        plan = next((p for p in self._store["plans"] if p.get("name") == name), None)
+        if plan is None:
             return
-        path = os.path.join(PATHS["config"], "settings.json")
-        try:
-            with EXTRA.FILE_LOCK:
-                with open(path, "r", encoding="UTF-8") as file:
-                    data = json.load(file)
-                data.setdefault("base_settings", {})["stage_plan"] = name
-                with open(path, "w", encoding="UTF-8") as file:
-                    json.dump(data, file, ensure_ascii=False, indent=4)
-        except (OSError, json.JSONDecodeError):
-            QMessageBox.warning(self, "提示", "写入 settings.json 失败。")
-            return
+        self._write_current_to_plan()
+        stage_plan_store.set_active_by_plan(self._store, self._current_plan)
+        stage_plan_store.save(self._store)
         self._refresh_active_button()
-        # 通知主窗口同步内存配置，避免一键长草页保存时把该写入刷掉
         if self.on_active_changed:
             self.on_active_changed(name)
 
     def _new_config(self):
-        name, ok = QInputDialog.getText(self, "新建总表", "输入总表名称：")
+        name, ok = QInputDialog.getText(self, "新建方案", "输入方案名称：")
         name = name.strip()
         if not ok or not name:
             return
-        path = self._config_path(name)
-        if os.path.exists(path):
+        if name in [p.get("name") for p in self._store["plans"]]:
             QMessageBox.warning(self, "提示", "该名称已存在。")
             return
-        # 以当前总表为基础创建空壳：关卡全部跟随全局时 export 只写出 global
-        data, _ = self.model.export()
-        with EXTRA.FILE_LOCK:
-            with open(path, "w", encoding="UTF-8") as file:
-                json.dump(data, file, ensure_ascii=False, indent=4)
+        plan = {"name": name, "global": dict(stage_plan_store.DEFAULT_GLOBAL)}
+        self._store["plans"].append(plan)
         self._config_names.append(name)
         self.config_combo.addItem(name)
         self.config_combo.setCurrentText(name)
-        self._refresh_active_button()
 
     def _rename_config(self):
         old = self.config_combo.currentText()
-        name, ok = QInputDialog.getText(self, "重命名总表", "输入新名称：", text=old)
+        name, ok = QInputDialog.getText(self, "重命名方案", "输入新名称：", text=old)
         name = name.strip()
         if not ok or not name or name == old:
             return
-        old_path, new_path = self._config_path(old), self._config_path(name)
-        if os.path.exists(new_path):
+        if name in [p.get("name") for p in self._store["plans"]]:
             QMessageBox.warning(self, "提示", "该名称已存在。")
             return
-        try:
-            os.rename(old_path, new_path)
-        except OSError:
-            QMessageBox.warning(self, "提示", "重命名失败。")
-            return
+        self._write_current_to_plan()
+        self._current_plan["name"] = name
         index = self.config_combo.currentIndex()
         self._config_names[index] = name
         self.config_combo.setItemText(index, name)
-        if self._current_file == old_path:
-            self._current_file = new_path
-        # 若被重命名的正是活跃总表，同步更新 settings.json 并通知主窗口
-        if self._active_plan_name() == old:
-            path = os.path.join(PATHS["config"], "settings.json")
-            with EXTRA.FILE_LOCK:
-                with open(path, "r", encoding="UTF-8") as file:
-                    data = json.load(file)
-                data.setdefault("base_settings", {})["stage_plan"] = name
-                with open(path, "w", encoding="UTF-8") as file:
-                    json.dump(data, file, ensure_ascii=False, indent=4)
-            if self.on_active_changed:
-                self.on_active_changed(name)
-        self._refresh_active_button()
 
     def _delete_config(self):
-        if len(self._config_names) <= 1:
-            QMessageBox.warning(self, "提示", "至少保留一个总表。")
+        if len(self._store["plans"]) <= 1:
+            QMessageBox.warning(self, "提示", "至少保留一个方案。")
             return
         name = self.config_combo.currentText()
         ret = QMessageBox.question(
-            self, "删除总表", f"确定删除总表「{name}」？",
+            self, "删除方案", f"确定删除方案「{name}」？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if ret != QMessageBox.StandardButton.Yes:
             return
-        try:
-            os.remove(self._config_path(name))
-        except OSError:
-            QMessageBox.warning(self, "提示", "删除失败。")
-            return
+        plan = next((p for p in self._store["plans"] if p.get("name") == name), None)
+        if plan is not None:
+            self._store["plans"].remove(plan)
         index = self.config_combo.currentIndex()
         self._config_names.pop(index)
         self.config_combo.removeItem(index)
+        stage_plan_store.save(self._store)
         self._refresh_active_button()
 
     def showEvent(self, event):

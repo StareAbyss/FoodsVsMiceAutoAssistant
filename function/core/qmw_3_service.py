@@ -220,8 +220,7 @@ class QMainWindowService(QMainWindowLoadSettings):
         self.OpenEditorOfTweakPlan_Button.clicked.connect(self.click_btn_open_editor_of_tweak_plan)
 
         # 额外窗口 - 关卡方案编辑器
-        self.window_editor_of_stage_plan = QMWEditorOfStagePlan(
-            on_active_changed=self.on_stage_plan_active_changed)
+        self.window_editor_of_stage_plan = QMWEditorOfStagePlan()
         self.OpenEditorOfStagePlan_Button.clicked.connect(self.click_btn_open_editor_of_stage_plan)
 
         # 额外窗口 - 配置迁移器
@@ -1294,11 +1293,6 @@ class QMainWindowService(QMainWindowLoadSettings):
         refresh_all_battle_plan()
         g_resources.fresh_resource_b()
         self.window_editor_of_stage_plan.refresh_plan_lists()
-
-    def on_stage_plan_active_changed(self, name: str):
-        """关卡总表设为活跃后，同步主窗口内存配置，避免保存主页时覆盖该字段。"""
-        if hasattr(self, "opt") and isinstance(self.opt, dict):
-            self.opt.setdefault("base_settings", {})["stage_plan"] = name
 
     def click_btn_open_editor_of_stage_plan(self):
         window = self.window_editor_of_stage_plan

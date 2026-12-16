@@ -30,11 +30,10 @@ MIGRATION_CONFIGS = [
     {
         "name": "配置文件 - 关卡总表方案",
         "group": "配置文件",
-        "type": "folder_replace",
+        "type": "file",
         "locations": [
-            Path("stage_plan"),
+            Path("config") / "stage_plan.json",
         ],
-        "target_location": Path("stage_plan"),
     },
     {
         "name": "配置文件 - 自定义关卡信息",

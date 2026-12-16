@@ -5,6 +5,7 @@ import os
 import time
 
 from function.core.qmw_task_plan_editor import init_db
+from function.core.stage_plan_config import load as load_stage_plan_config, active_plan as get_active_stage_plan
 from function.scattered.resize_360_windows import batch_resize_window
 from function.scattered.split_task import load_tasks_from_db_and_create_puzzle
 
@@ -1730,18 +1731,10 @@ class ThreadTodo(QThread):
                 stage_id_ = faa_a.stage_info["b_id"]
 
             if global_plan_active:
-                # 获取 g_plan：优先读 settings.json 里面的关卡总表，缺失时回退旧路径
-                stage_plan_name = self.opt.get("base_settings", {}).get("stage_plan", "")
-                stage_plan_path = os.path.join(PATHS["stage_plan"], stage_plan_name + ".json") if stage_plan_name else ""
-                plan_source_log = f"活跃总表「{stage_plan_name or '默认'}」"
-                try:
-                    with EXTRA.FILE_LOCK:
-                        with open(file=stage_plan_path or os.path.join(PATHS["stage_plan"], '默认.json'), mode="r",
-                                  encoding="UTF-8") as file:
-                            stage_plan = json.load(file)
-                except FileNotFoundError:
-                    stage_plan = {}
-                    plan_source_log = f"活跃总表「{stage_plan_name or '默认'}」文件缺失, 回退默认总表"
+                # 获取 g_plan：config/stage_plan.json 的活跃方案（load 内含老格式迁移）
+                stage_plan_data = load_stage_plan_config(write_back=True)
+                stage_plan = get_active_stage_plan(stage_plan_data)
+                plan_source_log = f"活跃总表「{stage_plan.get('name', '默认')}」"
 
                 g_plan = stage_plan.get(stage_id_, None)
                 plan_source_log += " - 关卡明确定义" if g_plan else " - 未定义, 使用 global"
