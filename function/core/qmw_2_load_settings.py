@@ -214,6 +214,10 @@ class QMainWindowLoadSettings(QMainWindowLog):
             file_path=self.opt_path,
             template_path=os.path.join(PATHS["root"], 'resource', 'template', 'settings.json'))
 
+        # 关卡总表：老格式自动迁移为 list 结构并写回
+        from function.core.stage_plan_config import load as load_stage_plan_config
+        load_stage_plan_config(write_back=True)
+
         # 检测&修复 关键方案是否完全一致
         ensure_file_same_as_template(
             file_path=os.path.join(PATHS["root"], 'tweak_plan', '!默认.json'),
