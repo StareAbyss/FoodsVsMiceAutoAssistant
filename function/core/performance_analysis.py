@@ -1,6 +1,8 @@
 ﻿import asyncio
+import ctypes
 import os
 import threading
+from ctypes import wintypes
 
 import psutil
 from PyQt6 import QtCore
@@ -163,19 +165,49 @@ async def monitor_cpu(process_ids, stop_event, performance_window):
 
 
 def get_all_process_ids(main_process_id):
+    """用一次 Windows 进程快照收集子进程，快照失败时只统计 FAA。"""
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [
+            ("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+            ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+            ("parent_pid", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+            ("exe", wintypes.WCHAR * 260),
+        ]
+
+    # psutil.children() 的 Windows 底层枚举曾触发原生访问冲突，Python 无法捕获。
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateToolhelp32Snapshot
+    create.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    create.restype = wintypes.HANDLE
+    first, next_entry = kernel.Process32FirstW, kernel.Process32NextW
+    for read in (first, next_entry):
+        read.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+        read.restype = wintypes.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+
+    handle = create(0x00000002, 0)  # TH32CS_SNAPPROCESS
     process_ids = [main_process_id]
+    if handle == ctypes.c_void_p(-1).value:
+        return process_ids
+    children = {}
+    try:
+        entry = ProcessEntry()
+        entry.size = ctypes.sizeof(entry)
+        found = first(handle, ctypes.byref(entry))
+        while found:
+            children.setdefault(entry.parent_pid, []).append(entry.pid)
+            found = next_entry(handle, ctypes.byref(entry))
+    finally:
+        close(handle)
 
-    def get_child_processes(pid):
-        try:
-            process = psutil.Process(pid)
-            children = process.children(recursive=True)
-            for child in children:
-                process_ids.append(child.pid)
-                get_child_processes(child.pid)
-        except psutil.NoSuchProcess:
-            pass
-
-    get_child_processes(main_process_id)
+    seen = {main_process_id}
+    for pid in process_ids:
+        for child in children.get(pid, ()):
+            if child not in seen:
+                seen.add(child)
+                process_ids.append(child)
     return process_ids
 
 
@@ -215,6 +247,8 @@ def run_analysis_in_thread(main_window):
         main_window: 主窗口实例，需持有 window_performance_analysis。
     """
     performance_window = main_window.window_performance_analysis
+    if hasattr(performance_window, "cpu_gp"):
+        return
 
     def target_function():
         loop = asyncio.new_event_loop()
