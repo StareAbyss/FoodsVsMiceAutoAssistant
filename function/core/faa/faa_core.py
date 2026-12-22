@@ -2518,10 +2518,12 @@ class FAABase:
                 return
 
             args = ["-action:opengame", f"-gid:{game_id}", f"-gaid:{account_id}"]
-            start_software_with_args(executable_path, *args)
+            if not start_software_with_args(executable_path, *args):
+                SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] {pid}P 启动失败，请检查大厅路径及权限。", color_level=1)
+                return
             time.sleep(wait_sleep_time)
 
-            SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] {pid}P游戏大厅已启动.", color_level=1)
+            SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] 已请求启动 {pid}P 游戏大厅。", color_level=1)
 
         SIGNAL.PRINT_TO_UI.emit(
             text="[控制游戏大厅] 重启大厅中...",

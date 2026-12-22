@@ -1369,6 +1369,7 @@ class QMainWindowService(QMainWindowLoadSettings):
         window.setFont(self.font)
         self.set_stylesheet(window)
         window.show()
+        run_analysis_in_thread(self)
         window.raise_()
         window.activateWindow()
 
@@ -2043,9 +2044,6 @@ def faa_start_main(app=None, loading=None, local_state=None):
     QtCore.QTimer.singleShot(0, window.warn_recording_size_if_needed)
     QtCore.QTimer.singleShot(0, window.warn_update_backups_if_needed)
     QtCore.QTimer.singleShot(0, window.warn_update_state_if_needed)
-
-    # 性能分析监控启动
-    run_analysis_in_thread(window)
 
     # 检测启动参数
     start_with_task = "--start_with_task" in sys.argv
