@@ -1,6 +1,6 @@
 import copy
 from datetime import datetime, timedelta
-from threading import Timer
+from threading import Lock, Timer, current_thread
 
 from function.globals.log import CUS_LOGGER
 
@@ -8,30 +8,27 @@ from function.globals.log import CUS_LOGGER
 class TodoTimerManager:
     def __init__(self, opt, func_thread_todo_start):
         self.todo_timers = {}
+        self._timer_lock = Lock()
 
         self.thread_todo_start = func_thread_todo_start
 
         self.opt = copy.deepcopy(opt)  # 深拷贝 意味着开始运行后再配置不会有反应
 
     def start(self):
-        # 初始化timers
-        for i in range(1, 6):
-            timer_opt = self.opt["timer"][str(i)]
-            if timer_opt["active"]:
-                tar_time = {"h": timer_opt["h"], "m": timer_opt["m"]}
-                self.init_todo_timer(timer_index=i, tar_time=tar_time, task_sequence_uuid=timer_opt["plan"])
-        # 开始timers
-        for key, timer in self.todo_timers.items():
-            timer.start()
+        with self._timer_lock:
+            for i in range(1, 6):
+                timer_opt = self.opt["timer"][str(i)]
+                if timer_opt["active"]:
+                    tar_time = {"h": timer_opt["h"], "m": timer_opt["m"]}
+                    self.init_todo_timer(timer_index=i, tar_time=tar_time, task_sequence_uuid=timer_opt["plan"])
+            for timer in self.todo_timers.values():
+                timer.start()
 
     def stop(self):
-        # 中止所有的timer
-        for key, timer in self.todo_timers.items():
-            timer.cancel()
-        # 删除引用 清理内存
-        self.todo_timers.clear()
-        # 错误示范 这东西不要清理
-        # self.opt = None
+        with self._timer_lock:
+            for timer in self.todo_timers.values():
+                timer.cancel()
+            self.todo_timers.clear()
 
     def set_opt(self, opt):
         self.opt = copy.deepcopy(opt)  # 深拷贝 意味着开始运行后再配置不会有反应
@@ -49,7 +46,11 @@ class TodoTimerManager:
         self.todo_timers[timer_index] = timer
 
     def call_back(self, timer_index, task_sequence_uuid, tar_time):
-        self.thread_todo_start.emit(task_sequence_uuid)
+        """只允许当前登记的定时器发出任务并续约。"""
+        with self._timer_lock:
+            if self.todo_timers.get(timer_index) is not current_thread():
+                return
+            self.thread_todo_start.emit(task_sequence_uuid)
         # 动态校准时间
         delta_seconds = 0
         while delta_seconds < 60:
@@ -65,9 +66,11 @@ class TodoTimerManager:
             function=self.call_back,
             kwargs={"timer_index": timer_index, "task_sequence_uuid": task_sequence_uuid, "tar_time": tar_time}
         )
-        timer.start()
-        # 覆盖原有的timer引用, 以防止内存泄漏
-        self.todo_timers[timer_index] = timer
+        with self._timer_lock:
+            # 关闭或重新启动可能发生在计算下次触发时间期间。
+            if self.todo_timers.get(timer_index) is current_thread():
+                self.todo_timers[timer_index] = timer
+                timer.start()
 
 
 def calculate_sec_to_next_time(next_hour, next_minute):
