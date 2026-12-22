@@ -16,6 +16,7 @@ _REWARD_REGIONS = {
 }
 _USE_BUTTON_REGION = [466, 86, 950, 500]
 _EQUIPMENT_CLOSE_REGION = [896, 39, 938, 82]
+_RATE_CARDS = {"物品-双暴卡.png", "物品-三暴卡.png"}
 
 
 def _wait_bag_evidence(probe, control=None):
@@ -183,6 +184,10 @@ class ConsumableReport:
     blocked: bool = False
 
 
+class _MissingUseButton(RuntimeError):
+    """菜单没有出现，尚未提交这一次使用。"""
+
+
 def _use_selected_bag_consumable(faa, targets, point, *, control=None, use_ready=None, outcomes=(), preferred=None):
     """提交一次使用，按图案记录等待对应结果，并返回实际观察到的弹窗类别。"""
     from function.globals.thread_action_queue import T_ACTION_QUEUE_TIMER
@@ -208,7 +213,7 @@ def _use_selected_bag_consumable(faa, targets, point, *, control=None, use_ready
     click(*selected_point)
     button = _wait_bag_evidence(find_use_button, control)
     if button is None:
-        raise RuntimeError(f"{targets[0]} 使用按钮2秒内未出现，没有提交消耗品")
+        raise _MissingUseButton(f"{targets[0]} 使用按钮2秒内未出现，没有提交消耗品")
     click(*button, consume=True)
 
     if use_ready is not None:
@@ -756,7 +761,7 @@ class _BagPages:
 
 def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_only=False):
     """每轮先整理、扫描完整占用前缀再使用，最多三轮共享同一份物品额度。"""
-    from function.globals import g_resources
+    from function.globals import SIGNAL, g_resources
 
     images = {}
     for name in items:
@@ -773,6 +778,97 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
         control.check()
     digests = None if scan_only else {name: icon_digest(image) for name, image in images.items()}
     session = _BagUseSession(faa, items, control, templates=templates, digests=digests)
+    finished = set()
+
+    def tell(message):
+        if SIGNAL.PRINT_TO_UI is not None:
+            SIGNAL.PRINT_TO_UI.emit(text=f"[{faa.player}P] {message}")
+
+    def reopen():
+        """刷新后原格位失效，等装备栏重新加载，再由调用处扫描。"""
+        if control is not None:
+            control.check()
+        success, reason = faa.reload_game()
+        if not success:
+            raise RuntimeError(f"刷新失败：{reason}")
+        if not faa.action_bottom_menu(mode="背包"):
+            raise RuntimeError("刷新后无法打开背包")
+        time.sleep(10)
+
+    def visit(planned):
+        """按本轮快照的绝对格位访问；两格即使图标相同也各自返回。"""
+        viewer = _BagPages(faa, templates, control, recognize_items=False)
+        for page in viewer.iterate(False):
+            for row in page.rows:
+                index, remainder = divmod(viewer.offset + row.top - viewer.first_phase, 49)
+                if remainder:
+                    raise RuntimeError("消费视图与背包行号无法对齐，未点击物品")
+                for column in range(len(row.cells)):
+                    if stopping() or not planned:
+                        return
+                    item = planned.pop((index, column), None)
+                    if item is not None and session.pending(item.name):
+                        point = (490 + 49 * column, row.top + 24)
+                        viewer.verify(item.name, point)
+                        yield item, point
+            if not planned:
+                return
+
+    def stock(name):
+        snapshot = _BagPages(faa, templates, control).scan()
+        return {(index, col): item for index, row in enumerate(snapshot)
+                for col, item in enumerate(row.cells) if item.name == name}
+
+    def use_limited(name, limit):
+        """一次性分配各堆的提交次数。批末刷新和复读仅用于报告，不能追加消费。"""
+        def scan():
+            sort_equipment_inventory(faa, control)
+            return stock(name)
+
+        stacks = scan()
+        initial = sum(item.count for item in stacks.values())
+        submitted = 0
+        if initial < limit:
+            tell(f"{name} 计划使用{limit}个，实际使用0个，库存仅有{initial}个。")
+            return
+        for item, point in visit(stacks):
+            for _ in range(min(item.count, limit - submitted)):
+                if stopping():
+                    return
+                try:
+                    _use_selected_bag_consumable(faa, (name,), point, control=control,
+                                                 outcomes={NO_REWARD})
+                except _MissingUseButton:
+                    break
+                submitted += 1
+            if submitted == limit:
+                break
+        def used():
+            return initial - sum(item.count for item in scan().values())
+
+        try:
+            actual = used()
+            reason = ""
+            if submitted and not actual:
+                tell(f"{name} 已提交{submitted}次，游戏数量未刷新，刷新一次核对用量。")
+                reopen()
+                actual = used()
+                reason = "，游戏数量显示延迟" if actual else "，刷新后仍无扣减，可能未生效"
+            elif actual != limit:
+                # 背包的画面过渡复核同样使用3秒预算，迟到的服务端扣减可能集中显示。
+                time.sleep(3)
+                actual = used()
+            if actual < 0:
+                raise RuntimeError("库存反而增加")
+            session.used[name] = actual
+            if actual != limit and not reason:
+                reason = "，游戏响应延迟或部分使用未生效" if actual < limit else "，实际扣减超过计划"
+            tell(f"{name} 计划使用{limit}个，已提交{submitted}次，确认扣减{actual}个{reason}。")
+        except RuntimeError as error:
+            if stopping():
+                raise
+            tell(f"{name} 计划使用{limit}个，已提交{submitted}次，实际用量无法确认：{error}")
+            raise
 
     def stopping():
         """在途物品核准后退出，不继续翻页、整理或选择下一物品。"""
@@ -780,6 +876,15 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
 
     def run_rounds():
         """背包打开后执行扫描或使用，返回实测库存或已确认消耗量。"""
+        if not scan_only and not bound_only:
+            for name, limit in items.items():
+                if name in finished or not limit or name not in images:
+                    continue
+                if name in _RATE_CARDS:
+                    finished.add(name)
+                    use_limited(name, limit)
+            if all(name in finished or not limit for name, limit in items.items()):
+                return session.used
         for _round in range(1 if scan_only else 3):
             if stopping():
                 break
@@ -795,34 +900,17 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
                 return result
             planned = {(index, column): item for index, row in enumerate(snapshot)
                        for column, item in enumerate(row.cells)
-                       if item.name in items and session.pending(item.name) and
+                       if item.name in items and item.name not in finished and session.pending(item.name) and
                        (not bound_only or item.bound is True)}
             if not planned:
                 break
             # 消费阶段只读格线、滑块和当前图案用于位移核验；使用对象来自本轮完整快照。
-            viewer = _BagPages(faa, templates, control, recognize_items=False)
-            for page in viewer.iterate(False):
-                for row in page.rows:
-                    index, remainder = divmod(viewer.offset + row.top - viewer.first_phase, 49)
-                    if remainder:
-                        raise RuntimeError("消费视图与背包行号无法对齐，未点击物品")
-                    for column in range(len(row.cells)):
-                        item = planned.pop((index, column), None)
-                        if item is None or not session.pending(item.name):
-                            continue
-                        point = (490 + 49 * column, row.top + 24)
-                        viewer.verify(item.name, point)
-                        session.begin_stack()
-                        while session.pending(item.name) and not stopping():
-                            if session.use(item.name, point) == 0:
-                                break
-                        if stopping():
-                            break
-                    if stopping():
+            for item, point in visit(planned):
+                session.begin_stack()
+                while session.pending(item.name) and not stopping():
+                    if session.use(item.name, point) == 0:
                         break
-                if stopping() or not any(session.pending(item.name) for item in planned.values()):
-                    break
-            if stopping() or not any(session.pending(name) for name in items):
+            if stopping() or not any(session.pending(name) for name in images if name not in finished):
                 break
             # 新物品可能填到已用完的前方格子；下一轮重新整理并扫描，不能把当前快照当最终库存。
         return session.used
