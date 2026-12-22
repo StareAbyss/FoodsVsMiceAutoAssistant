@@ -1002,6 +1002,8 @@ class ThreadTodo(QThread):
             count = self.faa_dict[player_id].action_world_boss_sweep()
             if count is None:
                 detail = "未确认扫荡结果，请在游戏中查看"
+            elif count == -1:
+                detail = "当前为休赛季，跳过本次扫荡"
             elif count == 0:
                 detail = "当前无可扫荡次数，请检查今日挑战积分、剩余次数和扫荡券"
             else:
@@ -1893,8 +1895,8 @@ class ThreadTodo(QThread):
                 return invite_success, True, False, error_message
 
             if "WB" in stage_id:
-                faa_a.action_goto_stage(mt_wb_first_time=need_goto_stage)  # 第一次使用 mt_wb_first_time, 之后则不用
-                return True, True, False, None
+                entered = faa_a.action_goto_stage(mt_wb_first_time=need_goto_stage)
+                return entered is not False, True, False, None
 
             # 非魔塔
             if need_goto_stage and (not is_group):
@@ -1937,6 +1939,9 @@ class ThreadTodo(QThread):
                     return [], error_message
 
                 if not goto_stage_and_invite_success:
+                    if stage_id.startswith("WB-"):
+                        SIGNAL.PRINT_TO_UI.emit(text=f"[巅峰对决] [{pid_a}P] 当前为休赛季，跳过本次巅峰对决战斗。")
+                        break
                     SIGNAL.PRINT_TO_UI.emit(
                         text=f"{title}第{battle_count}次, 邀请过程中多次失败,刷新次数达到上限, 跳过本次单本连战")
                     if error_message := self.batch_reload_game(player=player):
@@ -2174,7 +2179,8 @@ class ThreadTodo(QThread):
             # 根据多次战斗结果组成的list 打印 1本n次 的汇总结果
             end_statistic_print(result_list=result_list)
 
-            SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
+            if not stage_id.startswith("WB-") or len(result_list) == max_times:
+                SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
 
             return None
 
