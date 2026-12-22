@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from function.common.startup_manager import *
 from function.common.update_backup import backup_summary
 from function.common.update_state import detect_local_state
 from function.common.distribution_layout import LAUNCHER_EXE
+from function.common import version_policy
 from function.core.faa.faa_mix import FAA
 from function.core.login_credentials import save_login_credentials
 from function.core.performance_analysis import QMWPerformanceAnalysis, run_analysis_in_thread
@@ -196,6 +198,9 @@ class QMainWindowService(QMainWindowLoadSettings):
         # 线程状态
         self.thread_todo_running = False
         self.todo_timer_running = False
+        self._version_policy_pending = False
+        self._required_version_policy = None
+        self._required_update_dialog = None
 
         self.reply = None
         self.faa = [None, None, None]
@@ -628,6 +633,89 @@ class QMainWindowService(QMainWindowLoadSettings):
             self.opt["login_credentials"] = credentials
         return True
 
+    def check_minimum_version(self, start_after_check=False) -> None:
+        """启动时最多发起一次下载；检查完成前不启动自动化。"""
+        cache_path = os.path.join(PATHS["root"], version_policy.VERSION_POLICY_CACHE)
+
+        def apply_policy(policy: version_policy.VersionPolicy | None) -> None:
+            """无有效规则时放行；启动参数也必须等同一检查结束。"""
+            self._version_policy_pending = False
+            self._required_version_policy = None
+            try:
+                if policy is not None and policy.requires_update(EXTRA.VERSION):
+                    self._required_version_policy = policy
+            except ValueError as error:
+                CUS_LOGGER.warning(f"[强制更新] [本地版本] {error}，本次不限制运行。")
+            if self._required_version_policy is not None:
+                self._show_required_update()
+            elif start_after_check:
+                self.todo_click_btn()
+
+        now = int(time.time())
+        checked_at = self.opt.get(version_policy.VERSION_POLICY_CHECKED_AT)
+        if version_policy.check_is_recent(checked_at, now):
+            try:
+                policy = version_policy.read_policy_cache(cache_path, checked_at)
+            except (OSError, ValueError, RecursionError) as error:
+                CUS_LOGGER.warning(f"[强制更新] [本地缓存] 无法读取 {cache_path}：{error}，本次不限制运行。")
+                policy = None
+            apply_policy(policy)
+            return
+
+        def on_download_finished(policy: version_policy.VersionPolicy | None, error: str | None) -> None:
+            """只覆盖有效规则，失败仍保留本次尝试的时间以避免重复联网。"""
+            if policy is None:
+                CUS_LOGGER.warning(f"[强制更新] [下载规则] {error}，本次不限制运行。")
+            else:
+                try:
+                    version_policy.write_policy_cache(cache_path, now, policy)
+                except OSError as exc:
+                    CUS_LOGGER.warning(f"[强制更新] [本地缓存] 无法写入 {cache_path}：{exc}，规则仅在本次运行生效。")
+            apply_policy(policy)
+
+        self._version_policy_pending = True
+        self.opt[version_policy.VERSION_POLICY_CHECKED_AT] = now
+        self._settings_write_pending = True
+        self.flush_settings()
+        version_policy.download_version_policy(self, on_download_finished)
+
+    def _allow_automation_start(self) -> bool:
+        """仅拦截启动，不影响终止任务、编辑设置或使用更新功能。"""
+        if self._version_policy_pending:
+            SIGNAL.PRINT_TO_UI.emit("[强制更新] 正在检查最低版本，请稍后再试。", color_level=1)
+            return False
+        if self._required_version_policy is not None:
+            self._show_required_update()
+            return False
+        return True
+
+    def _show_required_update(self) -> None:
+        """共用一个提示窗口，避免定时信号和手动入口同时打开多个弹窗。"""
+        if self._required_update_dialog is not None:
+            self._required_update_dialog.raise_()
+            self._required_update_dialog.activateWindow()
+            return
+        policy = self._required_version_policy
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("请更新 FAA 后再运行")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        dialog.setText(f"当前版本：{EXTRA.VERSION}\n最低支持版本：{policy.minimum_supported_version}\n"
+                       f"新版发行目录：{policy.latest_release_directory}\n\n"
+                       "此版本不能启动任务或定时模式。更新方式：\n"
+                       "1. 到 GitHub 发行版页面下载完整发行包。\n"
+                       "2. 到 FAA 交流 QQ 群的群文件下载完整发行包（国内普通用户推荐）。\n"
+                       "3. 使用 FAA 自带的更新功能：要求能直连 GitHub，不支持跨度过大的版本更新。"
+                       "如果无法更新，请下载完整发行包。")
+        dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
+        github_button = dialog.addButton("打开 GitHub 发行版", QMessageBox.ButtonRole.ActionRole)
+        github_button.clicked.connect(
+            lambda: webbrowser.open("https://github.com/StareAbyss/FoodsVsMiceAutoAssistant/releases"))
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.finished.connect(lambda _: setattr(self, "_required_update_dialog", None))
+        self._required_update_dialog = dialog
+        dialog.show()
+
     def prepare_run_settings(self) -> bool:
         """手动启动前写入凭据，并检查米苏物流地址。"""
         if not self.save_login_credentials_from_ui():
@@ -958,6 +1046,8 @@ class QMainWindowService(QMainWindowLoadSettings):
         todo线程的启动函数
         task_sequence_uuid为定时启动的uuid
         """
+        if not self._allow_automation_start():
+            return
         if self._settings_migrated:
             SIGNAL.PRINT_TO_UI.emit("[任务序列] 配置已迁移，请重启 FAA 后再启动任务。", color_level=1)
             return
@@ -1122,14 +1212,14 @@ class QMainWindowService(QMainWindowLoadSettings):
 
         # 线程没有激活
         if not (self.thread_todo_running or self.is_ending or self.is_start):
-            if self.prepare_run_settings():
+            if self._allow_automation_start() and self.prepare_run_settings():
                 self.todo_start()
 
         elif not self.is_ending:  # 加强鲁棒性，用于防熊
             self.todo_end()
 
     def todo_timer_start(self):
-        if not self.flush_settings():
+        if not self._allow_automation_start() or not self.flush_settings():
             return
         # 检查时间是否重复，方案是否存在
         time_list = []
@@ -1198,7 +1288,7 @@ class QMainWindowService(QMainWindowLoadSettings):
         """开始计时器"""
 
         if not self.todo_timer_running:
-            if self.prepare_run_settings():
+            if self._allow_automation_start() and self.prepare_run_settings():
                 self.todo_timer_start()
         else:
             self.todo_timer_stop()
@@ -2045,14 +2135,8 @@ def faa_start_main(app=None, loading=None, local_state=None):
     QtCore.QTimer.singleShot(0, window.warn_update_backups_if_needed)
     QtCore.QTimer.singleShot(0, window.warn_update_state_if_needed)
 
-    # 检测启动参数
-    start_with_task = "--start_with_task" in sys.argv
-
-    # 使用 QTimer 在事件循环开始后执行任务
-    if start_with_task:
-        print("检测到启动参数 --start_with_task，将自动开始任务")
-        window.todo_click_btn()
     app.setQuitOnLastWindowClosed(False)  # 禁止自动退出
+    window.check_minimum_version(start_after_check="--start_with_task" in sys.argv)
 
 
 if __name__ == "__main__":
