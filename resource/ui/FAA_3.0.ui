@@ -2713,7 +2713,7 @@ Link Start</string>
               <number>5</number>
              </property>
              <item>
-              <layout class="QVBoxLayout" name="Tab3LeftLayout1" stretch="6,1,1,1,1,1,1">
+              <layout class="QVBoxLayout" name="Tab3LeftLayout1" stretch="6,1,1,1,1,1,1,1">
                <property name="spacing">
                 <number>5</number>
                </property>
@@ -2813,6 +2813,22 @@ Link Start</string>
                  </property>
                  <property name="text">
                   <string>全局方案/关卡方案</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QPushButton" name="OpenCardEnhancer_Button">
+                 <property name="minimumHeight">
+                  <number>50</number>
+                 </property>
+                 <property name="maximumHeight">
+                  <number>50</number>
+                 </property>
+                 <property name="text">
+                  <string>FAA强卡</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>编辑强化方案、单例强卡和查看强化详情</string>
                  </property>
                 </widget>
                </item>
@@ -4938,7 +4954,7 @@ Link Start</string>
                     <item>
                      <widget class="QGroupBox" name="groupBox_4">
                       <property name="title">
-                       <string>二级功能 - 删除物品 / 兑换暗晶</string>
+                       <string>二级功能 - 自动输入二级密码</string>
                       </property>
                       <layout class="QVBoxLayout" name="verticalLayout_14">
                        <item>

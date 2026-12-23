@@ -90,6 +90,15 @@ MIGRATION_CONFIGS = [
         ],
     },
     {
+        "name": "强卡方案",
+        "group": "方案与任务",
+        "type": "folder_uuid_json",
+        "uuid_kind": "dict_meta",
+        # 新库存在就以新库为准；不把用户已经删除的体验版方案重新导入。
+        "locations": [Path("card_enhancer_plan"), Path("logs/card_enhancer/plans")],
+        "target_location": Path("card_enhancer_plan"),
+    },
+    {
         "name": "自定义任务序列",
         "group": "方案与任务",
         "type": "folder_uuid_json",
