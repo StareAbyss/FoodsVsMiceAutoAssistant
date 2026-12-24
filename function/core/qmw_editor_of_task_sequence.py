@@ -401,7 +401,8 @@ class QMWEditorOfTaskSequence(QMainWindow):
             '巅峰对决扫荡':
                 '使用扫荡券完成当前可扫荡的全部次数。当天需先手动挑战并获得积分。',
             '使用消耗品':
-                '使用背包中的消耗品',
+                '使用背包中的绑定消耗品，可尝试识别十三香礼包并开启\n'
+                '仅选择整理后位于3至9星卡包之后、1至2星卡包之前的绑定通用礼包；缺少任一侧卡包时不开启',
             '强卡器':
                 '按已保存的强化方案运行，双人模式依次处理两个窗口。\n'
                 '请在「进阶功能 → 二级功能」中启用对应账号并填写二级密码。\n'
@@ -607,6 +608,7 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 }
             case '使用消耗品':
                 task["task_args"] = {
+                    "open_thirteen_spice": False,
                     "player": [1, 2],  # or [1] [2]
                 }
             case '强卡器':
@@ -1091,6 +1093,13 @@ class QMWEditorOfTaskSequence(QMainWindow):
         def use_consumable(line_layout):
             # Player
             addElement_player_normal(line_layout=line_layout)
+            OpenThirteenSpiceCheckBox = QCheckBox()
+            OpenThirteenSpiceCheckBox.setObjectName("w_open_thirteen_spice")
+            OpenThirteenSpiceCheckBox.setChecked(task["task_args"].get("open_thirteen_spice", False))
+            OpenThirteenSpiceCheckBox.setToolTip(
+                "仅在同时识别到3至9星卡包和1至2星卡包时，尝试开启两者之间已绑定的通用礼包")
+            addElement(line_layout=line_layout, label_widget=QLabel("尝试识别十三香礼包开启"),
+                       input_widget=OpenThirteenSpiceCheckBox)
 
         def card_enhancer(line_layout):
             from function.card_enhancer.ui.plan_combo import EnhancementPlanCombo
@@ -1511,6 +1520,8 @@ class QMWEditorOfTaskSequence(QMainWindow):
 
                 case "使用消耗品":
                     task_args = ui_to_list_player(LineWidget=LineWidget, task_args=task_args)
+                    task_args["open_thirteen_spice"] = LineWidget.findChild(
+                        QCheckBox, "w_open_thirteen_spice").isChecked()
 
                 case "强卡器":
                     task_args = ui_to_list_player(LineWidget=LineWidget, task_args=task_args)
