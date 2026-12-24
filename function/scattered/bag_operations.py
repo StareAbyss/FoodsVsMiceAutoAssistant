@@ -346,6 +346,10 @@ def _wait_bag_count(faa, point, control=None, previous=None, *, templates=None, 
 class _BagQuantityUnchanged(RuntimeError):
     """道具数量未变，且本次调用已停止使用。"""
 
+    def __init__(self, name, reason):
+        super().__init__(f"{name} {reason}")
+        self.name = name
+
 
 class _BagUseSession:
     """每种物品独立计量；成功扣减清除失败计数，连续三次未减少停止整次调用。"""
@@ -395,13 +399,13 @@ class _BagUseSession:
         if current == previous:
             self.stack_outcome = None
             if last_item:
-                raise _BagQuantityUnchanged(f"{name} 数量未减少，无法确认末件使用结果")
+                raise _BagQuantityUnchanged(name, "数量未减少，无法确认末件使用结果")
             if observed == NO_REWARD and outcomes and NO_REWARD not in outcomes:
-                raise _BagQuantityUnchanged(f"{name} 未确认奖励窗或数量扣减")
+                raise _BagQuantityUnchanged(name, "未确认奖励窗或数量扣减")
             self.failures[name] += 1
             if self.failures[name] == 3:
                 if self.templates is not None:
-                    raise _BagQuantityUnchanged(f"{name} 连续3次使用后数量未减少")
+                    raise _BagQuantityUnchanged(name, "连续3次使用后数量未减少")
                 from function.globals import SIGNAL
                 from function.globals.log import CUS_LOGGER
 
@@ -821,12 +825,18 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
     from function.globals import SIGNAL, g_resources
 
     images = {}
+    seen = set()
     for name in items:
         image = g_resources.RESOURCE_P.get("item", {}).get(name)
         if image is None:
             image = g_resources.RESOURCE_CP.get("背包_装备_需使用的", {}).get(name)
         if image is None or isinstance(image, dict):
             raise ValueError(f"缺少指定消耗品模板：{name}")
+        if bound_only or (not scan_only and items[name] == 999 and name not in _RATE_CARDS):
+            digest = icon_digest(image)
+            if digest in seen:
+                continue
+            seen.add(digest)
         images[name] = image
     if not scan_only and not any(items.values()):
         return dict.fromkeys(items, 0)
@@ -894,7 +904,7 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
                     return
                 try:
                     _use_selected_bag_consumable(faa, (name,), point, control=control,
-                                                 outcomes={NO_REWARD})
+                                                 outcomes={NO_REWARD} if name in _RATE_CARDS else session.outcomes.get(digests[name]))
                 except _MissingUseButton:
                     break
                 submitted += 1
@@ -937,7 +947,8 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
             for name, limit in items.items():
                 if name in finished or not limit or name not in images:
                     continue
-                if name in _RATE_CARDS:
+                outcomes = session.outcomes.get(digests[name])
+                if name in _RATE_CARDS or (limit != 999 and (not outcomes or NO_REWARD in outcomes)):
                     finished.add(name)
                     use_limited(name, limit)
             if all(name in finished or not limit for name, limit in items.items()):
@@ -979,7 +990,15 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
             raise RuntimeError("FAA背包入口未成功，未使用指定消耗品")
         # 装备图标进入背包后异步加载，每次打开只等一次。
         time.sleep(10)
-        result = run_rounds()
+        try:
+            result = run_rounds()
+        except _BagQuantityUnchanged as error:
+            if not bound_only and items[error.name] != 999:
+                raise
+            tell("背包满了，或触发了使用道具后数量不刷新的 BUG。正在刷新游戏，重试一次。")
+            reopen()
+            session.failures = dict.fromkeys(items, 0)
+            result = run_rounds()
         if control is not None:
             control.check()
         faa.action_exit(mode="普通红叉")
@@ -1003,8 +1022,8 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
         if scan_only:
             raise
 
-        message = ("使用消耗品出现错误，背包满了。" if isinstance(error, _BagQuantityUnchanged)
-                   else "使用消耗品出现错误，已停止本次使用。")
+        message = ("背包满了，不再重试。" if isinstance(error, _BagQuantityUnchanged) and (bound_only or items[error.name] == 999)
+                   else f"使用消耗品出现错误，已停止本次使用。{error}")
         CUS_LOGGER.error(f"[背包] [使用停止] {player} {message} {error}", exc_info=True)
         if SIGNAL.PRINT_TO_UI is not None:
             SIGNAL.PRINT_TO_UI.emit(text=f"{player} {message}", color_level=3)
