@@ -26,7 +26,7 @@ from function.scattered.get_task_sequence_list import get_task_sequence_list
 from function.scattered.read_json_to_stage_info import build_stage_menu_data
 
 DEFAULT_BATTLE_STAGE_ID = "NO-1-7"
-PASSWORD_REQUIRED_TASK_TYPES = ("清背包", "兑换暗晶", "魔塔买次数", "分解宝石")
+PASSWORD_REQUIRED_TASK_TYPES = ("清背包", "分解宝石", "兑换暗晶", "强卡器", "魔塔买次数")
 TASK_PICKER_LABEL_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
@@ -338,7 +338,7 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 row.findChild(QLabel, "w_player_label"),
         ):
             if widget is not None:
-                widget.setVisible(not self.single_player)
+                widget.setVisible(not self.single_player or row.findChild(QComboBox, "w_enhancement_plan_uuid") is not None)
         options = getattr(row, "plan_opt_window", None)
         if options is not None:
             options.plan_2p_label.setVisible(not self.single_player)
@@ -402,6 +402,11 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 '使用扫荡券完成当前可扫荡的全部次数。当天需先手动挑战并获得积分。',
             '使用消耗品':
                 '使用背包中的消耗品',
+            '强卡器':
+                '按已保存的强化方案运行，双人模式依次处理两个窗口。\n'
+                '请在「进阶功能 → 二级功能」中启用对应账号并填写二级密码。\n'
+                '启动和超时恢复时会刷新游戏并自动解锁。\n'
+                '运行详情见 FAA强卡 → 强化详情。',
             '清背包':
                 '删除背包中的垃圾\n'
                 '需进阶设置-二级密码处进行设定\n'
@@ -473,7 +478,7 @@ class QMWEditorOfTaskSequence(QMainWindow):
             ("流程控制", ("刷新游戏", "任务序列")),
             ("常规战斗", ("战斗", "公会任务", "情侣任务", "美食大赛")),
             ("日常流程", ("签到", "浇水施肥摘果", "领取任务奖励", "扫描公会贡献", "查漏补缺")),
-            ("资产管理", ("使用消耗品", "清背包", "分解宝石", "兑换暗晶")),
+            ("资产管理", ("使用消耗品", "清背包", "分解宝石", "兑换暗晶", "强卡器")),
             ("战斗附属", ("双暴卡", "魔塔买次数", "巅峰对决扫荡")),
             ("其他 - 维护较少可能有bug", ("自建房战斗", "跨服刷威望", "拓展脚本", "扫描任务列表")),
         )
@@ -604,6 +609,10 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 task["task_args"] = {
                     "player": [1, 2],  # or [1] [2]
                 }
+            case '强卡器':
+                from function.card_enhancer.ui.plan_store import DEFAULT_PLAN_UUID
+
+                task["task_args"] = {"player": [1, 2], "enhancement_plan_uuid": DEFAULT_PLAN_UUID}
             case '扫描公会贡献':
                 task["task_args"] = {
                     "player": 1,  # or 2
@@ -787,14 +796,14 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 # line_layout.addWidget(QCVerticalLine())
                 line_layout.addWidget(QLabel(" "))
 
-        def addElement_player_normal(line_layout):
+        def addElement_player_normal(line_layout, label="玩家"):
             """
             添加标准控件 - Player, 一个Label加下拉菜单, 包括1P 2P 1+2P三个选项, 对应 [1] [2] [1,2]
             :param line_layout:
             :return:
             """
             # Player
-            PlayerLabel = QLabel('玩家')
+            PlayerLabel = QLabel(label)
             PlayerComboBox = QComboBox()
             PlayerComboBox.setFixedWidth(70)
             PlayerComboBox.setObjectName("w_player")
@@ -802,7 +811,7 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 PlayerComboBox.addItem(player)
             player_list_to_str_dict = {(1,): "1P", (2,): '2P', (1, 2): '1+2P', (2, 1): '1+2P'}
             # 查找并设置当前选中的索引
-            index = PlayerComboBox.findText(player_list_to_str_dict[tuple(task["task_args"]["player"])])
+            index = PlayerComboBox.findText(player_list_to_str_dict[tuple(task["task_args"].get("player", [1, 2]))])
             if index in [0, 1, 2]:
                 PlayerComboBox.setCurrentIndex(index)
             addElement(line_layout=line_layout, label_widget=PlayerLabel, input_widget=PlayerComboBox)
@@ -1083,6 +1092,15 @@ class QMWEditorOfTaskSequence(QMainWindow):
             # Player
             addElement_player_normal(line_layout=line_layout)
 
+        def card_enhancer(line_layout):
+            from function.card_enhancer.ui.plan_combo import EnhancementPlanCombo
+
+            addElement_player_normal(line_layout, "执行模式")
+            combo = EnhancementPlanCombo(task["task_args"].get("enhancement_plan_uuid"))
+            combo.setObjectName("w_enhancement_plan_uuid")
+            combo.setMinimumWidth(200)
+            addElement(line_layout=line_layout, label_widget=QLabel("强化方案"), input_widget=combo)
+
         def scan_guild_contribution(line_layout):
             # Player
             PlayerLabel = QLabel('玩家')
@@ -1213,6 +1231,8 @@ class QMWEditorOfTaskSequence(QMainWindow):
                 couple_task(line_layout=line_layout)
             case '使用消耗品':
                 use_consumable(line_layout=line_layout)
+            case '强卡器':
+                card_enhancer(line_layout=line_layout)
             case '扫描公会贡献':
                 scan_guild_contribution(line_layout=line_layout)
             case '查漏补缺':
@@ -1491,6 +1511,11 @@ class QMWEditorOfTaskSequence(QMainWindow):
 
                 case "使用消耗品":
                     task_args = ui_to_list_player(LineWidget=LineWidget, task_args=task_args)
+
+                case "强卡器":
+                    task_args = ui_to_list_player(LineWidget=LineWidget, task_args=task_args)
+                    combo = LineWidget.findChild(QComboBox, "w_enhancement_plan_uuid")
+                    task_args["enhancement_plan_uuid"] = combo.currentData()
 
                 case '扫描公会贡献':
                     PlayerComboBox = LineWidget.findChild(QComboBox, 'w_player')

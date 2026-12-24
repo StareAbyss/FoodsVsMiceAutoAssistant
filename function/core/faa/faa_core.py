@@ -1815,8 +1815,11 @@ class FAABase:
         else:
             return close()
 
-    def reload_game(self: "FAA") -> tuple[bool, str]:
+    def reload_game(self: "FAA", *, report=None) -> tuple[bool, str]:
         """按分段超时刷新并确认游戏主页，满足自动启动条件时可重开当前窗口一次。
+
+        Args:
+            report: 可选的事项日志回调；省略时播报到 FAA 主窗口。
 
         Returns:
             成功返回 ``(True, "")``；配置无效或刷新及重启重试耗尽返回 ``(False, 原因)``。
@@ -2406,11 +2409,12 @@ class FAABase:
                     next_action = "停止刷新"
                 else:
                     next_action = "重试"
-                SIGNAL.PRINT_TO_UI.emit(
-                    text=f"[刷新游戏] [{self.player}P] 尝试次数({fresh_count}/{max_attempts})，"
-                         f"{timeout}秒内未进入游戏则{next_action}",
-                    color_level=1,
-                )
+                message = (f"[刷新游戏] [{self.player}P] 尝试次数({fresh_count}/{max_attempts})，"
+                           f"{timeout}秒内未进入游戏则{next_action}")
+                if report is None:
+                    SIGNAL.PRINT_TO_UI.emit(text=message, color_level=1)
+                else:
+                    report(message)
 
                 # 先重新获取 360 和 浏览器的句柄
                 self.handle_browser = faa_get_handle(channel=self.channel, mode="browser")
@@ -2490,7 +2494,11 @@ class FAABase:
                     continue
 
                 action_after_success()
-                SIGNAL.PRINT_TO_UI.emit(text=f"[进入游戏] [{self.player}P] 成功", color_level=1)
+                message = f"[进入游戏] [{self.player}P] 成功"
+                if report is None:
+                    SIGNAL.PRINT_TO_UI.emit(text=message, color_level=1)
+                else:
+                    report(message)
                 return True, ""
 
             failure_summary = (
@@ -3639,7 +3647,7 @@ class FAABase:
             SIGNAL.END.emit()
         return False
 
-    def input_level_2_password(self: "FAA", password: str) -> bool:
+    def input_level_2_password(self: "FAA", password: str, *, report=None) -> bool:
         """
         优先通过暗晶商店解锁，未弹密码框时改用卡片背包整理触发。
 
@@ -3648,13 +3656,27 @@ class FAABase:
 
         Args:
             password: 当前玩家的二级密码明文；为空时不操作游戏，直接通知并停止。
+            report: 可选的事项日志回调。传入时由调用方负责处理失败，不发全局停止信号。
 
         Returns:
             是否完成二级密码验证；失败时返回 False，调用方不得继续删除或兑换。
         """
+        def notify(message):
+            text = f"[输入二级密码] [{self.player}P] {message}"
+            if report is None:
+                SIGNAL.PRINT_TO_UI.emit(text=text)
+            else:
+                report(text)
+
+        def fail(reason):
+            if report is None:
+                return self._stop_for_level_2_password_failure(reason)
+            notify(reason)
+            return False
+
         if not password:
-            return self._stop_for_level_2_password_failure("FAA 中未填写二级密码")
-        SIGNAL.PRINT_TO_UI.emit(text=f"[输入二级密码] [{self.player}P] 开始，通过暗晶商店触发。")
+            return fail("FAA 中未填写二级密码")
+        notify("开始，通过暗晶商店触发。")
 
         entered_guild = self.action_bottom_menu(mode="跳转_公会副本")
         if entered_guild:
@@ -3680,18 +3702,18 @@ class FAABase:
                 self.action_exit(mode="普通红叉")
                 self.action_exit(mode="普通红叉")
                 if success:
-                    SIGNAL.PRINT_TO_UI.emit(text=f"[输入二级密码] [{self.player}P] 暗晶商店解锁成功。")
+                    notify("暗晶商店解锁成功。")
                     return True
                 if dialog_found:
-                    return self._stop_for_level_2_password_failure("密码确认框未消失，请检查密码是否正确")
+                    return fail("密码确认框未消失，请检查密码是否正确")
             else:
                 self.action_exit(mode="普通红叉")
 
-        SIGNAL.PRINT_TO_UI.emit(text=f"[输入二级密码] [{self.player}P] 暗晶商店未弹密码框，尝试卡片背包后备路线。")
+        notify("暗晶商店未弹密码框，尝试卡片背包后备路线。")
         if self._input_level_2_password_via_card_bag(password):
-            SIGNAL.PRINT_TO_UI.emit(text=f"[输入二级密码] [{self.player}P] 卡片背包后备解锁成功。")
+            notify("卡片背包后备解锁成功。")
             return True
-        return self._stop_for_level_2_password_failure("暗晶商店和卡片背包后备路线均未完成二级密码验证")
+        return fail("暗晶商店和卡片背包后备路线均未完成二级密码验证")
 
     def gift_flower(self: "FAA"):
         """送免费花"""

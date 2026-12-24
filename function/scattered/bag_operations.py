@@ -1,6 +1,6 @@
 """背包操作集合：装备栏整理、空格识别及消耗品使用。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import time
 
 import numpy as np
@@ -176,16 +176,21 @@ class BagItem:
 
 @dataclass(frozen=True)
 class ConsumableReport:
-    """库存回调模式的实测结果；submitted含失败提交，completed只计确认扣减。"""
+    """定向背包结果。卡包按已关闭的奖励窗更新库存，提交数包含未确认的使用。"""
     before: tuple
     after: tuple
     submitted: int
     completed: int | None = None
     blocked: bool = False
+    visited_names: tuple = ()
 
 
 class _MissingUseButton(RuntimeError):
     """菜单没有出现，尚未提交这一次使用。"""
+
+
+class _MissingReward(RuntimeError):
+    """使用已经提交，本次奖励未能确认。"""
 
 
 def _use_selected_bag_consumable(faa, targets, point, *, control=None, use_ready=None, outcomes=(), preferred=None):
@@ -205,7 +210,7 @@ def _use_selected_bag_consumable(faa, targets, point, *, control=None, use_ready
     def find_use_button():
         """在同一帧确认使用按钮和旧奖励窗，保证后续奖励归属于本次提交。"""
         image = _capture_bag(faa)
-        if use_ready is None and find_bag_reward_close(image) is not None:
+        if find_bag_reward_close(image) is not None:
             raise RuntimeError(f"{targets[0]} 使用前仍有奖励窗，未提交消耗品")
         return _find_bag_use_button(image)
 
@@ -219,8 +224,13 @@ def _use_selected_bag_consumable(faa, targets, point, *, control=None, use_ready
     if use_ready is not None:
         # 定向调用可提供自己的完成依据，例如卡包扫描器核对奖励窗口。
         if _wait_bag_evidence(lambda: True if use_ready(faa, targets, selected_point) else None, control) is None:
-            raise RuntimeError("单次道具使用2秒内未收到完成画面，未重试")
-        close_bag_reward_windows(faa, control)
+            raise _MissingReward("单次道具使用2秒内未收到完成画面，未重试")
+        reward = find_bag_reward_close(_capture_bag(faa))
+        if reward is None:
+            reward = _wait_bag_evidence(lambda: find_bag_reward_close(_capture_bag(faa)), control)
+        if reward is None:
+            raise _MissingReward("已见奖励标题，未确认本次奖励窗红叉")
+        close_bag_reward_windows(faa, control, reward=reward)
         return None
     if preferred == NO_REWARD or outcomes == {NO_REWARD}:
         return NO_REWARD
@@ -443,13 +453,13 @@ def use_targeted_consumables(faa, items, *, scan_only=False, inventory_reader=No
         scan_only: 只整理并扫描，不选择物品。
         inventory_reader: 接受FAA对象的完整库存扫描回调。
         item_locator: 接受FAA对象及当前物品单元素白名单，返回49px格心或None。
-        use_checker: 扣减确认后更新调用方位置记忆的回调，不代替实际数量识别。
+        use_checker: 根据已确认的消费更新调用方的格位记忆；卡包在新奖励窗关闭后调用。
         control: 可选中止对象，已提交的单次使用仍完成核准。
         inventory_sorter: 可选整理及位置记忆失效回调。
         use_ready: 可选奖励完成判定，最多等待2秒。
 
     Returns:
-        ConsumableReport: 使用前后实测库存、提交次数、确认扣减次数和是否因未减少退出。
+        ConsumableReport: 批前库存、批末库存、提交及确认次数。卡包的批末库存按奖励计数推算。
 
     Raises:
         ValueError: 字典或必要回调不完整，未打开背包。
@@ -482,6 +492,53 @@ def use_targeted_consumables(faa, items, *, scan_only=False, inventory_reader=No
         after = stock
         if scan_only:
             break
+        if use_ready is not None:
+            # 卡包的奖励窗逐个确认；界面上的堆叠数字可能一直不刷新。
+            confirmed = dict.fromkeys(items, 0)
+            visited = []
+            submitted = 0
+            short_batch = False
+            try:
+                for name, limit in items.items():
+                    if limit:
+                        visited.append(name)
+                    for _ in range(limit):
+                        check()
+                        point = item_locator(faa, (name,))
+                        if point is None:
+                            break
+                        _use_selected_bag_consumable(faa, (name,), point, control=control, use_ready=use_ready)
+                        submitted += 1
+                        confirmed[name] += 1
+                        if _wait_bag_evidence(lambda: True if use_checker(faa, (name,), tuple(point)) else None,
+                                              control) is None:
+                            raise RuntimeError("奖励窗已关闭，卡包位置记账失败")
+            except (_MissingReward, _MissingUseButton) as error:
+                short_batch = True
+                submitted += int(isinstance(error, _MissingReward))
+                # 点击没有生效时，使用菜单可能一直留在原处。只关闭实际出现的
+                # 奖励，再定位装备窗自身的叉退出，避免等待这个菜单自行消失。
+                reward = find_bag_reward_close(_capture_bag(faa))
+                if reward is not None:
+                    close_bag_reward_windows(faa, control, reward=reward)
+                    if isinstance(error, _MissingReward):
+                        confirmed[name] += 1
+            # 只更新已确认使用的绑定堆；下次开包会重新整理、定位。
+            remaining = confirmed.copy()
+            inventory = []
+            for item in stock:
+                consumed = min(item.count, remaining[item.name]) if item.bound and item.name in remaining else 0
+                if consumed:
+                    remaining[item.name] -= consumed
+                if not consumed or item.count > consumed:
+                    inventory.append(replace(item, count=item.count - consumed) if consumed else item)
+            if any(remaining.values()):
+                raise RuntimeError("已确认的卡包用量超过本轮开始库存")
+            if short_batch:
+                faa.action_exit("普通红叉", raw_range=_EQUIPMENT_CLOSE_REGION)
+            else:
+                faa.action_exit("普通红叉")
+            return ConsumableReport(before, tuple(inventory), submitted, sum(confirmed.values()), visited_names=tuple(visited))
         available = {item.name for item in stock if item.name in items and
                      type(item.count) is int and item.count > 0 and session.pending(item.name)}
         if not available:
@@ -968,14 +1025,14 @@ def use_bag_consumables(faa, items=None, *, scan_only=False,
         scan_only: 为True时每项数量必须为0，只返回扫描结果。
         inventory_reader: 专用调用可复用已有完整库存扫描回调。
         item_locator: 专用定位回调，返回49px格心坐标。
-        use_checker: 实际扣减后更新专用记忆的回调。
+        use_checker: 本次使用得到确认后更新格位记忆的回调。
         control: 可选中止对象。
         inventory_sorter: 专用整理及位置记忆失效回调。
         use_ready: 专用奖励完成判定，最多2秒。
 
     Returns:
         dict | ConsumableReport: 普通使用返回确认消耗量字典，普通扫描返回实际库存字典；
-            带库存回调时返回使用前后实扫及提交、确认数量报告。
+            带库存回调时返回库存及提交、确认数量；卡包使用奖励窗更新批末库存。
             普通使用失败时尝试关闭奖励窗及背包，提示后返回已确认的消耗量。
 
     Raises:

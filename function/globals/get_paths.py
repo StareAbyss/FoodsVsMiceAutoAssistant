@@ -22,6 +22,7 @@ def build_paths(root):
     return {
         "root": root,
         "battle_plan": os.path.join(root, "battle_plan"),
+        "card_enhancer_plan": os.path.join(root, "card_enhancer_plan"),
         "tweak_battle_plan": os.path.join(root, "tweak_plan"),
         "config": os.path.join(root, "config"),
         "task_sequence": os.path.join(root, "task_sequence"),
@@ -34,6 +35,7 @@ def build_paths(root):
         "theme": os.path.join(root, "resource", "theme"),
         "ui": os.path.join(root, "resource", "ui"),
         "db": os.path.join(root, "resource", "db"),
+        "card_enhancer_resources": os.path.join(root, "resource", "card_enhancer"),
         "image": {
             "current": os.path.join(root, "resource", "image"),
             "common": os.path.join(root, "resource", "image", "common"),

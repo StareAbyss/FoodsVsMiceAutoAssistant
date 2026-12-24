@@ -1,4 +1,5 @@
 import multiprocessing
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -32,7 +33,13 @@ class StartupController(QtCore.QObject):
             local_state = detect_local_state(Path(PATHS["root"]))
 
             self._begin_stage(72, "正在读取用户配置和方案...")
+            # 手动配置迁移器只启用已存在的目标目录，即使尚未打开过强卡编辑器也应可迁移。
+            from function.card_enhancer.paths import enhancer_plan_dir
+            enhancer_plan_dir()
             faa_start_main(self.app, self.loading, local_state=local_state)
+            if os.getenv("FAA_BASE_URL") and os.getenv("FAA_UPLOAD_KEY"):
+                from function.card_enhancer.runtime.statistics_upload import start_uploads
+                QtCore.QTimer.singleShot(0, start_uploads)
         except Exception:
             self.loading.update_progress(0, "FAA 启动失败，请查看错误信息。")
             QMessageBox.critical(None, "FAA 启动失败", traceback.format_exc())
