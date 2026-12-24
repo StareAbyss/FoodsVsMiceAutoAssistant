@@ -258,5 +258,18 @@
         "alias": "",
         "tooltip": "",
         "task_args": {}
+    },
+    {
+        "task_type": "清背包",
+        "task_id": 17,
+        "enabled": true,
+        "alias": "",
+        "tooltip": "",
+        "task_args": {
+            "player": [
+                1,
+                2
+            ]
+        }
     }
 ]
