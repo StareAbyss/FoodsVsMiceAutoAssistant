@@ -27,4 +27,5 @@ df = DataFrame(index=[1, 2, 3, 4, 5, 6, 7], columns=[1, 2, 3, 4, 5, 6, 7, 8, 9])
 for cell in result_dict:
     if cell != 0:
         df[int(cell[0])][int(cell[2])] = result_dict[cell]
+
 print(df)
