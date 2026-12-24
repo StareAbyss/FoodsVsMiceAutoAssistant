@@ -3,8 +3,10 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
+from zipfile import ZipFile
 
 from function.common.update_state import write_packaged_update_state
 from function.common.distribution_layout import (
@@ -85,20 +87,59 @@ def read_project_version(project_root: Path) -> str:
     return "unknown"
 
 
+def distribution_archive_root(project_root: Path) -> Path:
+    """在维护机上使用统一归档区；其他环境可通过环境变量指定归档目录。"""
+    configured = os.environ.get("FAA_PACKAGE_ARCHIVE_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    for parent in project_root.resolve().parents:
+        history = parent / "_Archive" / "FAA构建与发布历史" / "_dist"
+        if history.is_dir():
+            return history.resolve()
+    return project_root.parent / "_dist"
+
+
+def distribution_zip_path(archive_dir: Path) -> Path:
+    """压缩包与解压目录同名，版本号中的小数点也是名称的一部分。"""
+    return archive_dir.with_name(f"{archive_dir.name}.zip")
+
+
 def archive_dist_dir(project_root: Path, dest_dir: Path) -> Path:
-    """Archive the generated distribution into the sibling _dist directory."""
-    dist_root = project_root.parent / "_dist"
+    """校验后归档同源的 ZIP 和解压目录，保留已有发布产物。"""
+    dist_root = distribution_archive_root(project_root)
     dist_root.mkdir(parents=True, exist_ok=True)
 
     version = read_project_version(project_root)
     timestamp = datetime.now().strftime("%Y-%m-%d %H-%M-%S")
     archive_dir = dist_root / f"FAA-{version} {timestamp}"
     counter = 1
-    while archive_dir.exists():
+    while archive_dir.exists() or distribution_zip_path(archive_dir).exists():
         counter += 1
         archive_dir = dist_root / f"FAA-{version} {timestamp} ({counter})"
 
-    shutil.copytree(dest_dir, archive_dir)
+    archive_zip = distribution_zip_path(archive_dir)
+    # 复制与压缩都成功后才发布到归档区；失败时 main 保留 dist/FAA 供排查。
+    with tempfile.TemporaryDirectory(dir=dist_root, prefix=".faa-archive-") as directory:
+        work = Path(directory).resolve()
+        if work.parent != dist_root.resolve():
+            raise ValueError(f"发行归档暂存目录超出预期范围：{work}")
+        staged_dir = work / archive_dir.name
+        shutil.copytree(dest_dir, staged_dir)
+        validate_distribution(staged_dir)
+        staged_zip = Path(shutil.make_archive(str(work / archive_dir.name), "zip", root_dir=staged_dir))
+        with ZipFile(staged_zip) as archive:
+            invalid = archive.testzip()
+            if invalid:
+                raise OSError(f"发行 ZIP 校验失败：{invalid}")
+        if archive_dir.exists() or archive_zip.exists():
+            raise FileExistsError(f"已有同名发行产物：{archive_dir.name}")
+        staged_zip.rename(archive_zip)
+        try:
+            staged_dir.rename(archive_dir)
+        except OSError:
+            # 目录发布受阻时收回本次新建的 ZIP，使归档区留存完整的一对产物。
+            archive_zip.rename(staged_zip)
+            raise
     return archive_dir
 
 
@@ -287,6 +328,7 @@ def main():
     archive_dir = archive_dist_dir(project_root, dest_dir)
     validate_distribution(archive_dir)
     print(f"Archived distribution: {archive_dir}")
+    print(f"Archived ZIP: {distribution_zip_path(archive_dir)}")
     # 归档复制和校验均成功后再清理，失败时保留现场供排查或重试。
     remove_dist_dir(project_root, dest_dir)
     print("已清理发行暂存目录。")
