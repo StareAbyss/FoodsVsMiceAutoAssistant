@@ -116,8 +116,8 @@ class QMainWindowLog(QMainWindowLoadUI):
         # 打印默认输出提示
         self.start_print()
 
-    @staticmethod
-    def open_text_browser_link(url):
+    def open_text_browser_link(self, url):
+        """在系统浏览器打开日志中的外部链接。"""
         QDesktopServices.openUrl(url)
 
     @staticmethod

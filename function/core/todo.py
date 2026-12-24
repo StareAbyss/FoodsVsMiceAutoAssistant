@@ -2,6 +2,7 @@ import copy
 import datetime
 import json
 import os
+import threading
 import time
 
 from function.core.qmw_task_plan_editor import init_db
@@ -64,7 +65,10 @@ class ThreadTodo(QThread):
     signal_todo_lock = pyqtSignal(bool)
     signal_task_failed = pyqtSignal(str)
 
-    def __init__(self, faa_dict, opt, todo_id, running_task_sequence_uuid=None):
+    signal_card_enhancer_event = pyqtSignal(object)
+
+    def __init__(self, faa_dict, opt, todo_id, running_task_sequence_uuid=None, *, temporary_tasks=None,
+                 enhancer_players=None, enhancer_save_images=False, enhancer_snapshot=None):
         """
         :param faa_dict:
         :param opt:
@@ -84,6 +88,14 @@ class ThreadTodo(QThread):
         self.opt = copy.deepcopy(opt)  # 深拷贝 在作战中如果进行更改, 不会生效
 
         self.task_sequence_uuid = running_task_sequence_uuid
+        self.temporary_tasks = copy.deepcopy(temporary_tasks)
+        self.enhancer_players = enhancer_players
+        self.enhancer_save_images = enhancer_save_images
+        self.enhancer_snapshot = copy.deepcopy(enhancer_snapshot)
+        self._enhancer_lock = threading.Lock()
+        self._enhancer_control = None
+        self._enhancer_stop_requested = False
+        self._stop_after_enhancer = False
 
         self.battle_check_interval = 1  # 战斗线程中, 进行一次战斗结束和卡片状态检测的间隔, 其他动作的间隔与该时间成比例
 
@@ -111,6 +123,15 @@ class ThreadTodo(QThread):
             EXTRA.MISU_LOGISTICS = self.opt["advanced_settings"]["misu_logistics_link"]
 
     def stop(self):
+
+        # 强卡可能已经提交消费，必须先确认结果，再允许停止动作队列。
+        with self._enhancer_lock:
+            control = self._enhancer_control
+            self._enhancer_stop_requested = True
+            if control is not None:
+                control.request_stop()
+        if control is not None:
+            self.wait()
 
         # Q thread 线程 stop方法需要自己手写
         # python 默认线程 可用stop线程
@@ -155,6 +176,14 @@ class ThreadTodo(QThread):
         self.wait()
         # 删除对象 防止泄露
         self.deleteLater()
+
+    def request_card_enhancer_stop(self):
+        """停止当前强化事项，由序列线程完成核验和退出。"""
+        with self._enhancer_lock:
+            if self._enhancer_control is not None:
+                self._enhancer_control.request_stop()
+            elif self.temporary_tasks is not None:
+                self._stop_after_enhancer = True
 
     def pause(self):
         """暂停"""
@@ -961,7 +990,8 @@ class ThreadTodo(QThread):
 
         def use_and_report(player_id):
             """每位玩家用完后立即播报已确认的消耗量。"""
-            used = self.faa_dict[player_id].use_bag_consumables(open_thirteen_spice=open_thirteen_spice)
+            used = self.faa_dict[player_id].use_bag_consumables(
+                open_thirteen_spice=open_thirteen_spice)
             total = sum(used.values())
             SIGNAL.PRINT_TO_UI.emit(text=f"[{title_text}] [{player_id}P] 本次运行总计使用了{total}个物品")
 
@@ -1002,6 +1032,8 @@ class ThreadTodo(QThread):
             count = self.faa_dict[player_id].action_world_boss_sweep()
             if count is None:
                 detail = "未确认扫荡结果，请在游戏中查看"
+            elif count == -1:
+                detail = "当前为休赛季，跳过本次扫荡"
             elif count == 0:
                 detail = "当前无可扫荡次数，请检查今日挑战积分、剩余次数和扫荡券"
             else:
@@ -1893,8 +1925,8 @@ class ThreadTodo(QThread):
                 return invite_success, True, False, error_message
 
             if "WB" in stage_id:
-                faa_a.action_goto_stage(mt_wb_first_time=need_goto_stage)  # 第一次使用 mt_wb_first_time, 之后则不用
-                return True, True, False, None
+                entered = faa_a.action_goto_stage(mt_wb_first_time=need_goto_stage)
+                return entered is not False, True, False, None
 
             # 非魔塔
             if need_goto_stage and (not is_group):
@@ -1937,6 +1969,9 @@ class ThreadTodo(QThread):
                     return [], error_message
 
                 if not goto_stage_and_invite_success:
+                    if stage_id.startswith("WB-"):
+                        SIGNAL.PRINT_TO_UI.emit(text=f"[巅峰对决] [{pid_a}P] 当前为休赛季，跳过本次巅峰对决战斗。")
+                        break
                     SIGNAL.PRINT_TO_UI.emit(
                         text=f"{title}第{battle_count}次, 邀请过程中多次失败,刷新次数达到上限, 跳过本次单本连战")
                     if error_message := self.batch_reload_game(player=player):
@@ -2174,7 +2209,8 @@ class ThreadTodo(QThread):
             # 根据多次战斗结果组成的list 打印 1本n次 的汇总结果
             end_statistic_print(result_list=result_list)
 
-            SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
+            if not stage_id.startswith("WB-") or len(result_list) == max_times:
+                SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
 
             return None
 
@@ -2821,7 +2857,7 @@ class ThreadTodo(QThread):
     高级模式
     """
 
-    def task_sequence(self, text_, task_begin_id: int, task_sequence_uuid: str) -> tuple[bool, bool, str | None]:
+    def task_sequence(self, text_, task_begin_id: int, task_sequence_uuid: str, *, tasks=None) -> tuple[bool, bool, str | None]:
         """
         自定义任务序列
         :param text_: 其实是title
@@ -2994,7 +3030,7 @@ class ThreadTodo(QThread):
             return data
 
         # 读取json文件
-        task_sequence = read_json_to_task_sequence(task_sequence_uuid)
+        task_sequence = read_json_to_task_sequence(task_sequence_uuid) if tasks is None else copy.deepcopy(tasks)
         main_task_active = False
         active_singleton = False
         # 获取最大task_id
@@ -3023,7 +3059,7 @@ class ThreadTodo(QThread):
                     SIGNAL.PRINT_TO_UI.emit(
                         text=f"[{text_}] 事项 {task['task_id']} 玩家配置无效（{players!r}），跳过")
                     continue
-            if 2 not in self.faa_dict and "player" in args:
+            if 2 not in self.faa_dict and "player" in args and task["task_type"] != "强卡器":
                 args["player"] = 1 if isinstance(args["player"], int) else [1]
             elif (task["task_type"] == "战斗" and len(args["player"]) == 1
                   and _requires_two_battle_players(args.get("stage_id"))
@@ -3041,6 +3077,8 @@ class ThreadTodo(QThread):
         CUS_LOGGER.debug(f"自定义任务序列, 已完成 文件 -> 执行参数的全部转化, 结果: {task_sequence}")
 
         for task in task_sequence:
+            if self._stop_after_enhancer or self._enhancer_stop_requested:
+                break
             match task["task_type"]:
                 case "战斗":
                     if error_message := self.battle_1_n_n(
@@ -3180,8 +3218,40 @@ class ThreadTodo(QThread):
                 case "使用消耗品":
                     self.batch_use_bag_consumables(
                         player=task["task_args"]["player"],
-                        open_thirteen_spice=task["task_args"].get("open_thirteen_spice", False),
+                        open_thirteen_spice=task["task_args"].get("open_thirteen_spice") is True,
                     )
+                    main_task_active = True
+                    active_singleton = False
+
+                case "强卡器":
+                    from function.card_enhancer.runtime.run_control import RunControl
+                    from function.card_enhancer.task import run_task
+
+                    # 双人和旧任务沿用已启用窗口去重。单选 2P 不可在缺少窗口时改为消耗 1P 的卡。
+                    players = self.enhancer_players
+                    if players is None:
+                        selected = task["task_args"].get("player", [1, 2])
+                        if selected not in ([1, 2], [2, 1]):
+                            players = tuple(selected) if selected in ([1], [2]) else ()
+                    control = RunControl()
+                    with self._enhancer_lock:
+                        if self._enhancer_stop_requested or self._stop_after_enhancer:
+                            break
+                        self._enhancer_control = control
+                    details_link = '<a href="faa:enhancement-details">FAA强卡 → 强化详情</a>'
+                    SIGNAL.PRINT_TO_UI.emit(text=f"[强卡器] 开始运行。请到 {details_link} 查看。", color_level=1)
+                    try:
+                        completed = run_task(
+                            self.faa_dict, self.opt, task["task_args"].get("enhancement_plan_uuid"), control,
+                            self.signal_card_enhancer_event.emit, player_selection=players,
+                            save_images=self.enhancer_save_images, snapshot=self.enhancer_snapshot)
+                        self._stop_after_enhancer = not completed
+                    finally:
+                        with self._enhancer_lock:
+                            self._enhancer_control = None
+                        SIGNAL.PRINT_TO_UI.emit(text=f"[强卡器] 结束运行。请到 {details_link} 查看。", color_level=1)
+                    if not completed or self._enhancer_stop_requested:
+                        return main_task_active, active_singleton, None
                     main_task_active = True
                     active_singleton = False
 
@@ -3260,6 +3330,8 @@ class ThreadTodo(QThread):
                         task_sequence_uuid=task["task_args"]["task_sequence_uuid"])
                     if error_message:
                         return main_task_active, active_singleton, error_message
+                    if self._stop_after_enhancer or self._enhancer_stop_requested:
+                        return main_task_active, active_singleton, None
                     active_singleton = active_singleton and in_active_singleton
                 case _:
                     # 记录错误日志
@@ -3755,7 +3827,12 @@ class ThreadTodo(QThread):
             main_task_active, active_singleton, error_message = self.task_sequence(
                 text_="主序列",
                 task_begin_id=1,
-                task_sequence_uuid=self.task_sequence_uuid)
+                task_sequence_uuid=self.task_sequence_uuid, tasks=self.temporary_tasks)
+            if self._enhancer_stop_requested:
+                return
+            if self._stop_after_enhancer:
+                SIGNAL.END.emit()
+                return
             if error_message:
                 self.signal_task_failed.emit(error_message)
                 return
@@ -3816,10 +3893,12 @@ class ThreadTodo(QThread):
                 return
 
             args = ["-action:opengame", f"-gid:{game_id}", f"-gaid:{account_id}"]
-            start_software_with_args(executable_path, *args)
+            if not start_software_with_args(executable_path, *args):
+                SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] {pid}P 启动失败，请检查大厅路径及权限。", color_level=1)
+                return
             self.sleep(wait_sleep_time)
 
-            SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] {pid}P游戏大厅已启动.", color_level=1)
+            SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] 已请求启动 {pid}P 游戏大厅。", color_level=1)
 
         if not self.opt["login_settings"]["login_open_settings"]:
             return

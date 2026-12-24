@@ -33,6 +33,31 @@ LONGYUAN_STAGE_ENTRY_RANGES = {
 LONGYUAN_STAGE_ENTRY_TOLERANCE = 0.97
 
 
+def _exit_world_boss_if_offseason(faa: "FAA") -> bool:
+    """识别当前角色的巅峰对决「查看」按钮，命中后尝试关闭展示页并返回 True。"""
+    status, _ = match_p_in_w(
+        source_handle=faa.handle,
+        source_root_handle=faa.handle_360,
+        source_range=[722, 484, 804, 532],
+        template=RESOURCE_P["world_boss"]["offseason_view.png"],
+        match_tolerance=0.985,
+    )
+    if status != 2:
+        return False
+
+    if not loop_match_p_in_w(
+        source_handle=faa.handle,
+        source_root_handle=faa.handle_360,
+        source_range=[906, 0, 950, 43],
+        template=RESOURCE_P["world_boss"]["sweep"]["close_home.png"],
+        match_tolerance=0.985,
+        match_failed_check=2,
+        click=True,
+    ):
+        faa.print_warning("[巅峰对决] 未能关闭休赛季页面")
+    return True
+
+
 class FAAActionInterfaceJump:
 
     def action_exit(self: "FAA", mode: str = "None", raw_range=None) -> None:
@@ -308,7 +333,7 @@ class FAAActionInterfaceJump:
         """使用当前角色的扫荡券，填写游戏允许的最大次数并提交一次。
 
         Returns:
-            游戏确认的扫荡次数。没有可扫荡次数时为 0，识图或结算未确认时为 None。
+            游戏确认的扫荡次数。无可用次数时为 0，休赛季跳过时为 -1，识图或结算未确认时为 None。
         """
         templates = RESOURCE_P["world_boss"]["sweep"]
         regions = {
@@ -344,15 +369,31 @@ class FAAActionInterfaceJump:
             )[:, :, :3]
 
         # 扫荡与挑战共用巅峰对决入口。直接打开首页，避免进入战斗房间。
+        if _exit_world_boss_if_offseason(self):
+            return -1
         if not find("title") and not find("open") and not self.action_top_menu(mode="巅峰对决"):
             self.print_warning("[巅峰对决扫荡] 未找到巅峰对决入口")
             return None
 
+        offseason = False
         try:
             if find("title"):
                 # 重新打开面板，让可能由人工设置的次数回到 0。
                 find("close_panel", click=True)
-            if not find("open", click=True, timeout=12) or not find("title", timeout=5):
+
+            # 首页加载完成后才知道赛季状态，休赛季不会出现扫荡入口。
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline:
+                offseason = _exit_world_boss_if_offseason(self)
+                if offseason:
+                    return -1
+                if find("open", click=True):
+                    break
+            else:
+                self.print_warning("[巅峰对决扫荡] 未找到扫荡入口")
+                return None
+
+            if not find("title", timeout=5):
                 self.print_warning("[巅峰对决扫荡] 未能打开扫荡面板")
                 return None
             if not find("zero"):
@@ -402,10 +443,11 @@ class FAAActionInterfaceJump:
                 return None
             return selected
         finally:
-            if find("title"):
-                find("close_panel", click=True, timeout=2)
-            if find("open", timeout=2) and not find("close_home", click=True, timeout=2):
-                self.print_warning("[巅峰对决扫荡] 未能关闭巅峰对决首页")
+            if not offseason:
+                if find("title"):
+                    find("close_panel", click=True, timeout=2)
+                if find("open", timeout=2) and not find("close_home", click=True, timeout=2):
+                    self.print_warning("[巅峰对决扫荡] 未能关闭巅峰对决首页")
 
     def action_goto_single_magic_tower(self: "FAA") -> bool:
         """进入单人魔塔选层界面，但不选择层数或创建房间。"""
@@ -891,18 +933,22 @@ class FAAActionInterfaceJump:
                 # 创建队伍 - 该按钮可能需要修正位置
                 T_ACTION_QUEUE_TIMER.add_click_to_queue(handle=handle, x=660, y=200)
 
-        def main_wb() -> int:
-
+        def main_wb() -> str | None:
+            """返回巅峰对决的实际关卡编号，休赛季关闭首页并返回 None。"""
             if mt_wb_first_time:
+                if _exit_world_boss_if_offseason(self):
+                    return None
                 # 进入美味岛并切区
                 self.action_goto_map(map_id=1)
                 change_to_region(region_list=[1, 11])
 
-                # 进入欢乐假期页面
                 self.action_top_menu(mode="巅峰对决")
 
-                # 给一点加载时间
+                # 等待巅峰对决首页加载后再识别赛季状态和首领。
                 time.sleep(5)
+
+            if _exit_world_boss_if_offseason(self):
+                return None
 
             boss_name = "WB-1"
             boss_buff_name = "WB-1-0"
@@ -942,7 +988,9 @@ class FAAActionInterfaceJump:
                     boss_buff_name = buff_img_name.split('.')[0]
                     break
 
-            # 创建队伍 - 该按钮可能需要修正位置
+            # 首页加载较慢时，「查看」可能在遍历首领和词条期间才出现。
+            if boss_buff_name == "WB-1-0" and _exit_world_boss_if_offseason(self):
+                return None
             T_ACTION_QUEUE_TIMER.add_click_to_queue(handle=handle, x=770, y=560)
 
             return boss_buff_name
@@ -1121,6 +1169,8 @@ class FAAActionInterfaceJump:
                 main_mu()
             elif stage_0 == "WB":
                 stage_id_extra = main_wb()
+                if stage_id_extra is None:
+                    return False
             else:
                 SIGNAL.PRINT_TO_UI.emit(text="跳转关卡失败，请检查关卡代号是否正确", color_level=1)
                 SIGNAL.DIALOG.emit("ERROR", "跳转关卡失败! 请检查关卡代号是否正确")
