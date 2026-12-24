@@ -3218,7 +3218,7 @@ class ThreadTodo(QThread):
                 case "使用消耗品":
                     self.batch_use_bag_consumables(
                         player=task["task_args"]["player"],
-                        open_thirteen_spice=task["task_args"].get("open_thirteen_spice", False),
+                        open_thirteen_spice=task["task_args"].get("open_thirteen_spice") is True,
                     )
                     main_task_active = True
                     active_singleton = False

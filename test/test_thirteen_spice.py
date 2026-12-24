@@ -1,5 +1,6 @@
 """验证十三香礼包按背包排序位置识别，不连接真实游戏窗口。"""
 
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -58,6 +59,12 @@ class ThirteenSpicePositionTests(unittest.TestCase):
             with self.subTest(rows=rows):
                 self.assertEqual(bag._thirteen_spice_gift_positions(rows, HIGH_NAMES, LOW_NAMES), set())
 
+    def test_unknown_or_other_item_in_gap_invalidates_position_guess(self):
+        for other in (cell("其他道具"), cell(None)):
+            rows = snapshot([cell(f"{PACK_PREFIX}3"), cell(GIFT, bound=True), other,
+                             cell(f"{PACK_PREFIX}2")])
+            self.assertEqual(bag._thirteen_spice_gift_positions(rows, HIGH_NAMES, LOW_NAMES), set())
+
     def test_unbound_card_pack_still_establishes_sort_position(self):
         rows = snapshot([
             cell(f"{PACK_PREFIX}4"), cell(f"{PACK_PREFIX}9", bound=False),
@@ -85,7 +92,8 @@ class ThirteenSpiceTemplateTests(unittest.TestCase):
 
 
 class ThirteenSpiceBagSessionTests(unittest.TestCase):
-    def run_inventory(self, rows, *, enabled=True):
+    def run_inventory(self, rows, *, enabled=True, subsequent_rows=None, confirm=True, real_use=False,
+                      snapshots_after=None):
         """运行真实扫描结果到真实额度账本的消费规划，只替换窗口动作。"""
         pages = snapshot(*rows)
         calls, verified = [], []
@@ -96,13 +104,16 @@ class ThirteenSpiceBagSessionTests(unittest.TestCase):
                 self.first_phase = 108
 
             def scan(self):
-                return pages
+                if calls and snapshots_after is not None:
+                    return snapshot(*snapshots_after[min(len(calls), len(snapshots_after)) - 1])
+                return snapshot(*subsequent_rows) if calls and subsequent_rows is not None else pages
 
             def iterate(self, _scan):
-                yield bag._BagPage(108, 108, 108, pages)
+                rows = self.scan()
+                yield bag._BagPage(108, 108, 108, rows)
 
-            def verify(self, name, point):
-                verified.append((name, point))
+            def verify(self, name, point, *, require_bound=False):
+                verified.append((name, point, require_bound))
 
         fake_templates = {
             f"{PACK_PREFIX}{star}": np.zeros((44, 44, 4), dtype=np.uint8)
@@ -112,15 +123,26 @@ class ThirteenSpiceBagSessionTests(unittest.TestCase):
 
         def use(session, name, point):
             calls.append((name, point))
-            session.used[name] = session.items[name]
+            if confirm:
+                session.used[name] += 1
             return 0
 
-        faa = SimpleNamespace(player=1, action_bottom_menu=Mock(return_value=True), action_exit=Mock())
+        faa = SimpleNamespace(player=1, action_bottom_menu=Mock(return_value=True), action_exit=Mock(),
+                              reload_game=Mock(return_value=(True, "")))
+        session_mock = nullcontext() if real_use else patch.object(bag._BagUseSession, "use", use)
+        def click_fake(_faa, names, point, **_kwargs):
+            calls.append((names[0], point))
+            return "single" if confirm else bag.NO_REWARD
+        click_mock = patch.object(bag, "_use_selected_bag_consumable", side_effect=click_fake) if real_use else nullcontext()
         with patch.object(g_resources, "RESOURCE_CP", {"背包_装备_需使用的": {}}), \
                 patch.object(bag, "_load_thirteen_spice_templates", return_value=(fake_templates, gift_image)), \
                 patch.object(bag, "_BagPages", FakePages), \
-                patch.object(bag._BagUseSession, "use", use), \
+                session_mock, click_mock, \
+                patch.object(bag, "_wait_bag_count", return_value=1), \
+                patch.object(bag, "BagConsumableOutcomes", return_value=SimpleNamespace(
+                    get=Mock(return_value={bag.NO_REWARD}), learn=Mock())), \
                 patch.object(bag, "sort_equipment_inventory"), \
+                patch.object(bag, "close_bag_reward_windows"), \
                 patch.object(bag.time, "sleep"):
             used = bag._use_named_bag_consumables(
                 faa, {}, bound_only=True, open_thirteen_spice=enabled)
@@ -132,14 +154,47 @@ class ThirteenSpiceBagSessionTests(unittest.TestCase):
             [cell(GIFT, bound=True), cell(f"{PACK_PREFIX}1"), cell(f"{PACK_PREFIX}2"),
              cell(GIFT, bound=True), cell(GIFT), *(EMPTY for _ in range(4))],
         ]
-        used, calls, verified, faa = self.run_inventory(rows)
+        after = [[cell(f"{PACK_PREFIX}9"), cell(f"{PACK_PREFIX}1"), cell(GIFT, bound=True)]]
+        used, calls, verified, faa = self.run_inventory(rows, subsequent_rows=after, real_use=True)
 
         expected = [(GIFT, (490, 181))]
         self.assertEqual(calls, expected)
-        self.assertEqual(verified, expected)
-        self.assertEqual(used, {GIFT: 999})
+        self.assertEqual(verified, [(GIFT, (490, 181), True)])
+        self.assertEqual(used, {GIFT: 1})
         faa.action_bottom_menu.assert_called_once_with(mode="背包")
         faa.action_exit.assert_called_once_with(mode="普通红叉")
+
+    def test_uncertain_gift_does_not_refresh_or_replay(self):
+        rows = [[cell(f"{PACK_PREFIX}3"), cell(GIFT, bound=True), cell(f"{PACK_PREFIX}1")]]
+        used, calls, verified, faa = self.run_inventory(rows, confirm=False, real_use=True)
+        self.assertEqual(used, {GIFT: 0})
+        self.assertEqual(calls, [(GIFT, (539, 132))])
+        faa.reload_game.assert_not_called()
+
+    def test_old_snapshot_positions_not_reused_when_gift_opens_new_items(self):
+        rows = [[cell(f"{PACK_PREFIX}3"), cell(GIFT, bound=True), cell(GIFT, bound=True),
+                 cell(f"{PACK_PREFIX}1")]]
+        after = [[cell(f"{PACK_PREFIX}3"), cell(f"{PACK_PREFIX}1"),
+                  cell(GIFT, bound=True)]]
+        used, calls, verified, _ = self.run_inventory(rows, subsequent_rows=after, real_use=True)
+        self.assertEqual(used, {GIFT: 1})
+        self.assertEqual(calls, [(GIFT, (539, 132))])
+
+    def test_two_gifts_use_new_positions_after_each_open(self):
+        rows = [[cell(f"{PACK_PREFIX}3"), cell(GIFT, bound=True), cell(GIFT, bound=True),
+                 cell(f"{PACK_PREFIX}1")]]
+        after_first = [[cell(f"{PACK_PREFIX}3"), cell(f"{PACK_PREFIX}9"),
+                        cell(GIFT, bound=True), cell(f"{PACK_PREFIX}1")]]
+        after_second = [[cell(f"{PACK_PREFIX}3"), cell(f"{PACK_PREFIX}1")]]
+        used, calls, verified, _ = self.run_inventory(rows, real_use=True, snapshots_after=[after_first, after_second])
+        self.assertEqual(used, {GIFT: 2})
+        self.assertEqual(calls, [(GIFT, (539, 132)), (GIFT, (588, 132))])
+        self.assertEqual(verified, [(GIFT, (539, 132), True), (GIFT, (588, 132), True)])
+
+    def test_malformed_option_cannot_enable_opening(self):
+        for value in ("false", 1, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                bag.use_bag_consumables(Mock(), open_thirteen_spice=value)
 
     def test_disabled_option_does_not_load_or_open_gift_templates(self):
         used, calls, verified, faa = self.run_inventory([], enabled=False)
@@ -166,6 +221,31 @@ class ThirteenSpiceBagSessionTests(unittest.TestCase):
         with patch.object(g_resources, "RESOURCE_CP", {"背包_装备_需使用的": {}}):
             self.assertEqual(bag.use_bag_consumables(faa), {})
         faa.action_bottom_menu.assert_not_called()
+
+
+class ThirteenSpiceLiveCellTests(unittest.TestCase):
+    def test_same_icon_without_current_binding_cannot_be_clicked(self):
+        templates = bag._BagTemplates({})
+        faa = SimpleNamespace(handle=1, handle_360=2)
+        viewer = bag._BagPages(faa, templates)
+        image = np.zeros((600, 950, 4), dtype=np.uint8)
+        with patch.object(templates, "matches", return_value=True), \
+                patch("function.common.bg_img_screenshot.capture_image_png", return_value=image), \
+                patch.object(bag.time, "sleep"):
+            with self.assertRaises(RuntimeError):
+                viewer.verify(GIFT, (490, 132), require_bound=True)
+            image[142:144, 470:472, :3] = [156, 43, 255]
+            viewer.verify(GIFT, (490, 132), require_bound=True)
+
+    def test_real_pack_and_gift_templates_match_only_their_own_cell(self):
+        packs, gift = bag._load_thirteen_spice_templates()
+        images = {**packs, GIFT: gift}
+        for name, template in images.items():
+            with self.subTest(name=name):
+                block = np.zeros((49, 49, 4), dtype=np.uint8)
+                block[1:45, 1:45] = template
+                scanner = bag._BagTemplates(images)
+                self.assertEqual([key for key in images if scanner.matches(block, key)], [name])
 
 
 class ThirteenSpiceTaskTests(unittest.TestCase):

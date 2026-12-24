@@ -1095,9 +1095,9 @@ class QMWEditorOfTaskSequence(QMainWindow):
             addElement_player_normal(line_layout=line_layout)
             OpenThirteenSpiceCheckBox = QCheckBox()
             OpenThirteenSpiceCheckBox.setObjectName("w_open_thirteen_spice")
-            OpenThirteenSpiceCheckBox.setChecked(task["task_args"].get("open_thirteen_spice", False))
+            OpenThirteenSpiceCheckBox.setChecked(task["task_args"].get("open_thirteen_spice") is True)
             OpenThirteenSpiceCheckBox.setToolTip(
-                "仅在同时识别到3至9星卡包和1至2星卡包时，尝试开启两者之间已绑定的通用礼包")
+                "仅在同时识别到3至9星卡包和1至2星卡包，且夹层无其他或未识别道具时，尝试开启已绑定通用礼包")
             addElement(line_layout=line_layout, label_widget=QLabel("尝试识别十三香礼包开启"),
                        input_widget=OpenThirteenSpiceCheckBox)
 

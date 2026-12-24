@@ -806,8 +806,8 @@ class _BagPages:
             raise RuntimeError("整理后的空格后仍有物品，未返回不完整库存")
         return result
 
-    def verify(self, name, point):
-        """使用快照位置前只核对当前一格，避免整理后的旧坐标或图标变化造成误用。"""
+    def verify(self, name, point, *, require_bound=False):
+        """核对当前格图案，必要时也核对绑定角标；不沿用快照中的绑定状态。"""
         from function.common.bg_img_screenshot import capture_image_png
 
         deadline = time.monotonic() + 3
@@ -817,8 +817,10 @@ class _BagPages:
             image = capture_image_png(handle=self.faa.handle, root_handle=self.faa.handle_360,
                                       raw_range=[0, 0, 950, 600])
             left, top = point[0] - 24, point[1] - 24
-            if self.templates.matches(image[top:top + 49, left:left + 49], name):
-                return
+            block = image[top:top + 49, left:left + 49]
+            if self.templates.matches(block, name):
+                if not require_bound or np.all(block[34:36, 4:6, :3] == [156, 43, 255]):
+                    return
             if time.monotonic() >= deadline:
                 break
         raise RuntimeError("待使用格子的图标与本轮背包快照不符，已停止使用")
@@ -867,13 +869,12 @@ def _thirteen_spice_gift_positions(snapshot, high_names, low_names):
     lower, upper = max(high), min(low)
     if lower >= upper:
         return set()
-    return {
-        (index, column)
-        for index, row in enumerate(snapshot)
-        for column, item in enumerate(row.cells)
-        if item.name == _THIRTEEN_SPICE_GIFT_NAME and item.bound is True
-        and lower < (index, column) < upper
-    }
+    between = {(index, column): item for index, row in enumerate(snapshot)
+               for column, item in enumerate(row.cells) if lower < (index, column) < upper}
+    # 夹层出现其他道具或未识别格说明排序依据不完整，不能再按通用图案猜测。
+    if any(item.name != _THIRTEEN_SPICE_GIFT_NAME for item in between.values()):
+        return set()
+    return {position for position, item in between.items() if item.bound is True}
 
 
 def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_only=False,
@@ -945,7 +946,10 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
                     item = planned.pop((index, column), None)
                     if item is not None and session.pending(item.name):
                         point = (490 + 49 * column, row.top + 24)
-                        viewer.verify(item.name, point)
+                        if item.name == _THIRTEEN_SPICE_GIFT_NAME:
+                            viewer.verify(item.name, point, require_bound=True)
+                        else:
+                            viewer.verify(item.name, point)
                         yield item, point
             if not planned:
                 return
@@ -1010,6 +1014,32 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
         """在途物品核准后退出，不继续翻页、整理或选择下一物品。"""
         return control is not None and control.requested.is_set()
 
+    def fresh_snapshot():
+        sort_equipment_inventory(faa, control)
+        return _BagPages(faa, templates, control).scan()
+
+    def open_sorted_gifts(snapshot):
+        """一次只开启一个按当前位置识别的礼包，奖品入包后必须重新排序定位。"""
+        name = _THIRTEEN_SPICE_GIFT_NAME
+        while session.pending(name) and not stopping():
+            positions = _thirteen_spice_gift_positions(snapshot, high_names, low_names)
+            if not positions:
+                break
+            index, column = min(positions)
+            before = session.used[name]
+            for item, point in visit({(index, column): snapshot[index].cells[column]}):
+                session.begin_stack()
+                try:
+                    session.use(item.name, point)
+                except _BagQuantityUnchanged as error:
+                    # 通用包裹不能凭图案区分：未确认开启结果时不能刷新后再次点击。
+                    raise RuntimeError("十三香礼包开启结果未确认，已停止本次使用") from error
+                break
+            if session.used[name] != before + 1:
+                raise RuntimeError("十三香礼包开启结果未确认，已停止本次使用")
+            snapshot = fresh_snapshot()
+        return snapshot
+
     def run_rounds():
         """背包打开后执行扫描或使用，返回实测库存或已确认消耗量。"""
         if not scan_only and not bound_only:
@@ -1025,9 +1055,7 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
         for _round in range(1 if scan_only else 3):
             if stopping():
                 break
-            sort_equipment_inventory(faa, control)
-            scanner = _BagPages(faa, templates, control)
-            snapshot = scanner.scan()
+            snapshot = fresh_snapshot()
             if scan_only:
                 result = dict.fromkeys(items, 0)
                 for row in snapshot:
@@ -1035,15 +1063,12 @@ def _use_named_bag_consumables(faa, items, scan_only=False, control=None, bound_
                         if item.name in items and (not bound_only or item.bound is True):
                             result[item.name] += item.count
                 return result
-            gift_positions = (
-                _thirteen_spice_gift_positions(snapshot, high_names, low_names)
-                if open_thirteen_spice else set()
-            )
+            if open_thirteen_spice:
+                snapshot = open_sorted_gifts(snapshot)
             planned = {(index, column): item for index, row in enumerate(snapshot)
                        for column, item in enumerate(row.cells)
                        if item.name in items and item.name not in finished and session.pending(item.name) and
-                       (not bound_only or item.bound is True) and
-                       (item.name != _THIRTEEN_SPICE_GIFT_NAME or (index, column) in gift_positions)}
+                       (not bound_only or item.bound is True) and item.name != _THIRTEEN_SPICE_GIFT_NAME}
             if not planned:
                 break
             # 消费阶段只读格线、滑块和当前图案用于位移核验；使用对象来自本轮完整快照。
@@ -1136,6 +1161,8 @@ def use_bag_consumables(faa, items=None, *, scan_only=False,
     """
     from function.globals import g_resources
 
+    if type(open_thirteen_spice) is not bool:
+        raise ValueError("十三香礼包开关必须为布尔值")
     targeted_callbacks = (inventory_reader, item_locator, use_checker, inventory_sorter, use_ready)
     batch_callbacks = (control, *targeted_callbacks)
     if open_thirteen_spice and (items is not None or scan_only or any(
