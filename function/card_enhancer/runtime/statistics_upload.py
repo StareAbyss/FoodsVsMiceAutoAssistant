@@ -27,6 +27,10 @@ CLOVER_CODES = {name: level for level, name in CLOVER_NAMES.items()}
 CLOVER_CODES.update({"S四叶草": 7, "蛇草": 11})
 BACKOFF = (5, 15, 60)
 
+# 公开客户端分发标识，仅用于标记 FAA 来源和限流，不是用户账号或管理密钥。
+DEFAULT_BASE_URL = "https://game.mstrack.cn"
+DEFAULT_UPLOAD_KEY = "677FFDD6C1D5516269B5C3CF95D326B21FB89FF918E15A937A5242B43D026C77"
+
 
 def _warn(message):
     """只输出本地定义的错误原因，不记录请求头、响应正文或含凭据的网络异常。"""
@@ -217,15 +221,23 @@ _sender = None
 _sender_lock = threading.Lock()
 
 
+def _upload_config():
+    """默认使用正式客户端配置；自定义站点必须显式提供自己的标识。"""
+    base = os.getenv("FAA_BASE_URL", DEFAULT_BASE_URL).strip()
+    key = os.getenv("FAA_UPLOAD_KEY")
+    if key is None:
+        key = DEFAULT_UPLOAD_KEY if base.rstrip("/") == DEFAULT_BASE_URL.rstrip("/") else ""
+    return base, key.strip()
+
+
 def start_uploads():
-    """从维护者配置初始化，未配置时只写原有本地统计。"""
+    """初始化后台发送；显式清空标识时只写原有本地统计。"""
     global _sender
     with _sender_lock:
         if _sender is not None:
             return _sender
-        base = os.getenv("FAA_BASE_URL", "").strip()
-        key = os.getenv("FAA_UPLOAD_KEY", "").strip()
-        if not base and not key:
+        base, key = _upload_config()
+        if not key:
             return None
         try:
             sender = UploadQueue(base, key, enhancer_data_dir() / "upload_queue")

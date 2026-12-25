@@ -166,27 +166,50 @@ class CardEnhancerUploadTest(unittest.TestCase):
             self.assertNotIn(b"test-only-config", request.body)
             self.assertNotIn(TEST_BASE.encode(), request.body)
 
-    def test_missing_or_invalid_environment_disables_upload(self):
+    def test_default_config_environment_override_and_explicit_disable(self):
         with patch.object(upload, "enhancer_data_dir", return_value=self.root), \
                 patch.object(upload.threading.Thread, "start") as start:
             with patch.dict(os.environ), patch.object(upload, "_sender", None):
                 os.environ.pop("FAA_BASE_URL", None)
                 os.environ.pop("FAA_UPLOAD_KEY", None)
-                self.assertIsNone(upload.start_uploads())
-            with patch.dict(os.environ, FAA_BASE_URL=TEST_BASE, FAA_UPLOAD_KEY=""), \
+                sender = upload.start_uploads()
+                self.assertIsNotNone(sender)
+                self.assertTrue(sender.url == upload.DEFAULT_BASE_URL.rstrip("/") + "/api/faa/data",
+                                "默认地址不匹配")
+                self.assertTrue(sender._key == upload.DEFAULT_UPLOAD_KEY and bool(sender._key),
+                                "默认客户端标识不匹配")
+            with patch.dict(os.environ, FAA_BASE_URL=TEST_BASE, FAA_UPLOAD_KEY="test-override"), \
                     patch.object(upload, "_sender", None):
-                self.assertIsNone(upload.start_uploads())
-            with patch.dict(os.environ, FAA_BASE_URL="", FAA_UPLOAD_KEY="test-only"), \
+                sender = upload.start_uploads()
+                self.assertIsNotNone(sender)
+                self.assertEqual(sender.url, TEST_BASE + "/api/faa/data")
+                self.assertTrue(sender._key == "test-override")
+            with patch.dict(os.environ), patch.object(upload, "_sender", None):
+                os.environ.pop("FAA_BASE_URL", None)
+                os.environ["FAA_UPLOAD_KEY"] = "test-key-only"
+                sender = upload.start_uploads()
+                self.assertIsNotNone(sender)
+                self.assertTrue(sender.url == upload.DEFAULT_BASE_URL.rstrip("/") + "/api/faa/data",
+                                "仅覆盖标识时默认地址丢失")
+                self.assertTrue(sender._key == "test-key-only")
+            with patch.dict(os.environ, FAA_BASE_URL=TEST_BASE), patch.object(upload, "_sender", None):
+                os.environ.pop("FAA_UPLOAD_KEY", None)
+                self.assertIsNone(upload.start_uploads(), "自定义站点不应继承正式默认标识")
+            with patch.dict(os.environ, FAA_UPLOAD_KEY=""), patch.object(upload, "_sender", None):
+                os.environ.pop("FAA_BASE_URL", None)
+                self.assertIsNone(upload.start_uploads(), "显式清空标识应禁用上传")
+            with patch.dict(os.environ, FAA_BASE_URL="", FAA_UPLOAD_KEY=""), \
                     patch.object(upload, "_sender", None):
                 self.assertIsNone(upload.start_uploads())
             with patch.dict(os.environ, FAA_BASE_URL="http://card.example.org", FAA_UPLOAD_KEY="test-invalid"), \
                     patch.object(upload, "_sender", None):
                 self.assertIsNone(upload.start_uploads())
-            self.assertEqual(start.call_count, 0)
+            self.assertEqual(start.call_count, 3)
             self.assertEqual(self.send.call_count, 0)
-            self.assertNotIn("test-only", str(self.warn.call_args_list))
+            self.assertTrue(all(upload.DEFAULT_UPLOAD_KEY not in str(c) for c in self.warn.call_args_list),
+                            "错误日志不应包含客户端标识")
 
-    def test_actual_startup_schedules_configured_upload_only(self):
+    def test_actual_startup_schedules_upload_initialization_without_env(self):
         source = Path(__file__).resolve().parents[1] / "function/faa_main.py"
         tree = ast.parse(source.read_bytes())
         controller = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "StartupController")
@@ -215,11 +238,6 @@ class CardEnhancerUploadTest(unittest.TestCase):
             os.environ.pop("FAA_UPLOAD_KEY", None)
             ns["start"](fake)
         actual_main.assert_called_once()
-        fake.app.quit.assert_not_called()
-        scheduled.assert_not_called()
-        with patch.dict(os.environ, FAA_BASE_URL=TEST_BASE, FAA_UPLOAD_KEY="test-only"):
-            ns["start"](fake)
-        self.assertEqual(actual_main.call_count, 2)
         fake.app.quit.assert_not_called()
         scheduled.assert_called_once_with(0, upload.start_uploads)
 
