@@ -2412,7 +2412,7 @@ class FAABase:
                 message = (f"[刷新游戏] [{self.player}P] 尝试次数({fresh_count}/{max_attempts})，"
                            f"{timeout}秒内未进入游戏则{next_action}")
                 if report is None:
-                    SIGNAL.PRINT_TO_UI.emit(text=message, color_level=1)
+                    SIGNAL.PRINT_TO_UI.emit(text=message, color_level=9)
                 else:
                     report(message)
 
@@ -2496,7 +2496,7 @@ class FAABase:
                 action_after_success()
                 message = f"[进入游戏] [{self.player}P] 成功"
                 if report is None:
-                    SIGNAL.PRINT_TO_UI.emit(text=message, color_level=1)
+                    SIGNAL.PRINT_TO_UI.emit(text=message, color_level=9)
                 else:
                     report(message)
                 return True, ""
