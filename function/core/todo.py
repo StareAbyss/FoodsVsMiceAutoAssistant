@@ -2280,12 +2280,12 @@ class ThreadTodo(QThread):
 
         # 生成图片
         text = "[{}P] 战利品合计掉落, 识别有效场次:{}".format(player_id, sum(count_match_success_dict["loots"]))
-        SIGNAL.PRINT_TO_UI.emit(text=text, time=False)
-        SIGNAL.IMAGE_TO_UI.emit(image=create_drops_image(count_dict=count_dict["loots"]))
+        SIGNAL.IMAGE_TO_UI.emit(
+            image=create_drops_image(count_dict=count_dict["loots"]), summary=text, player_id=player_id)
 
         text = "[{}P] 宝箱合计掉落, 识别有效场次:{}".format(player_id, sum(count_match_success_dict["chests"]))
-        SIGNAL.PRINT_TO_UI.emit(text=text, time=False)
-        SIGNAL.IMAGE_TO_UI.emit(image=create_drops_image(count_dict=count_dict["chests"]))
+        SIGNAL.IMAGE_TO_UI.emit(
+            image=create_drops_image(count_dict=count_dict["chests"]), summary=text, player_id=player_id)
 
     def battle_1_n_n(self, quest_list, extra_title=None, need_lock=False, task_names=None) -> str | None:
         """

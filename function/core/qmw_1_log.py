@@ -1,13 +1,15 @@
 import base64
 import datetime
 import os
+from html import escape
+from uuid import uuid4
 
 import cv2
 import numpy
 import numpy as np
 from PyQt6 import QtWidgets, QtCore
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QTextCursor
+from PyQt6.QtGui import QDesktopServices, QPixmap, QTextCursor
 from PyQt6.QtWidgets import QApplication
 
 from function.core.qmw_0_load_ui_file import QMainWindowLoadUI
@@ -57,19 +59,29 @@ class MidSignalImage:
     并调用信号发送真正的图片
     """
 
-    def __init__(self, signal_1):
+    def __init__(self, signal_1, detail_signal):
         super().__init__()
         self.__signal_1 = signal_1
+        self.__detail_signal = detail_signal
 
-    def emit(self, image):
+    def emit(self, image, *, summary=None, player_id=0):
         # 根据 路径 或者 numpy.ndarray 选择是否读取
         if type(image) is not np.ndarray:
             # 读取目标图像,中文路径兼容方案
             image_ndarray = cv2.imdecode(buf=np.fromfile(file=image, dtype=np.uint8), flags=-1)
         else:
             image_ndarray = image
-        # 处理缺省参数
-        self.__signal_1.emit(image_ndarray)
+        if summary is None:
+            self.__signal_1.emit(image_ndarray)
+            return
+
+        # 同一条跨线程消息携带汇总与不可变 PNG 内容，避免后续生成的图片覆盖旧链接。
+        try:
+            encoded_ok, encoded = cv2.imencode('.png', image_ndarray)
+            png = encoded.tobytes() if encoded_ok else b""
+        except cv2.error:
+            png = b""
+        self.__detail_signal.emit(summary, png, player_id)
 
 
 class MidSignalDialog:
@@ -92,6 +104,7 @@ class QMainWindowLog(QMainWindowLoadUI):
     signal_dialog = pyqtSignal(str, str)  # 标题, 正文
     signal_print_to_ui_and_info_log = pyqtSignal(str, str, bool)
     signal_image_to_ui = pyqtSignal(numpy.ndarray)
+    signal_drop_detail_to_ui = pyqtSignal(str, bytes, int)  # 汇总、PNG、玩家
 
     def __init__(self):
         # 继承父类构造方法
@@ -102,8 +115,11 @@ class QMainWindowLog(QMainWindowLoadUI):
         self.signal_print_to_ui_and_info_log.connect(self.print_to_ui_and_info_log)
 
         # 用于支持 输入 路径 或 numpy.ndarray
-        SIGNAL.IMAGE_TO_UI = MidSignalImage(signal_1=self.signal_image_to_ui)
+        SIGNAL.IMAGE_TO_UI = MidSignalImage(
+            signal_1=self.signal_image_to_ui, detail_signal=self.signal_drop_detail_to_ui)
         self.signal_image_to_ui.connect(self.image_to_ui)
+        self._drop_details = {}
+        self.signal_drop_detail_to_ui.connect(self.drop_detail_to_ui)
 
         # 链接弹窗 仅用于获得代码提示
         SIGNAL.DIALOG = MidSignalDialog(signal_1=self.signal_dialog)
@@ -117,8 +133,61 @@ class QMainWindowLog(QMainWindowLoadUI):
         self.start_print()
 
     def open_text_browser_link(self, url):
-        """在系统浏览器打开日志中的外部链接。"""
+        """掉落详情在 FAA 内打开，其余链接仍交给系统浏览器。"""
+        prefix = "faa:drop-detail/"
+        target = url.toString()
+        if target.startswith(prefix):
+            detail = self._drop_details.get(target[len(prefix):])
+            if detail is not None:
+                self.show_drop_detail(*detail)
+            return
         QDesktopServices.openUrl(url)
+
+    def clear_log_history(self):
+        """运行框清屏时释放已不存在的掉落链接数据。"""
+        self.TextBrowser.clear()
+        self._drop_details.clear()
+
+    @QtCore.pyqtSlot(str, bytes, int)
+    def drop_detail_to_ui(self, summary: str, png: bytes, player_id: int):
+        """将一次汇总与其 PNG 绑定到唯一的历史链接，仅在 GUI 线程处理。"""
+        content = escape(summary)
+        if png:
+            detail_id = uuid4().hex
+            self._drop_details[detail_id] = (summary, png)
+            link_color = EXTRA.get_user_text_color(5)
+            content += f' <a href="faa:drop-detail/{detail_id}" style="color:#{link_color};">「点击查看掉落详情」</a>'
+        color = EXTRA.USER_TEXT_COLOR_SCHEMES[EXTRA.THEME][9]
+        self.TextBrowser.append(f'<span style="color:#{color};">{content}</span>')
+        self.TextBrowser.verticalScrollBar().setValue(self.TextBrowser.verticalScrollBar().maximum())
+        CUS_LOGGER.info(summary)
+
+    def show_drop_detail(self, summary: str, png: bytes):
+        """在独立非模态窗口中按原始像素显示，可滚动查看长图。"""
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(png, "PNG"):
+            return
+
+        dialog = QtWidgets.QDialog(self)
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setWindowTitle(summary)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        scroll = QtWidgets.QScrollArea(dialog)
+        scroll.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop)
+        image = QtWidgets.QLabel()
+        image.setPixmap(pixmap)
+        image.setFixedSize(pixmap.size())
+        scroll.setWidget(image)
+        layout.addWidget(scroll)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close, dialog)
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).setText("关闭")
+        buttons.rejected.connect(dialog.close)
+        layout.addWidget(buttons)
+
+        available = self.screen().availableGeometry()
+        dialog.resize(min(max(320, pixmap.width() + 48), int(available.width() * 0.85)),
+                      min(max(240, pixmap.height() + 96), int(available.height() * 0.85)))
+        dialog.show()
 
     @staticmethod
     def start_print():

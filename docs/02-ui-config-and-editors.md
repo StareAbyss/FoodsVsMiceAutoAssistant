@@ -38,6 +38,7 @@
 - `QMainWindowLog`
   - 创建 `SIGNAL.PRINT_TO_UI`、`SIGNAL.IMAGE_TO_UI`、`SIGNAL.DIALOG`
   - 提供“日志输出到 UI”的统一入口
+  - 战利品和宝箱汇总行通过“点击查看掉落详情”链接打开对应原始汇总图，清屏时释放历史图片。
 - `QMainWindowLoadSettings`
   - 保证基础配置文件和模板存在
   - 修正 `settings.json` 结构
