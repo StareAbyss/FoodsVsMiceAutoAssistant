@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from function.common.distribution_layout import (
     PACKAGE_FILES, PACKAGE_FOLDERS, ROOT_ENTRY_DIRECTORY, ROOT_ENTRY_FILES, UV_ARCHIVE,
@@ -42,6 +43,8 @@ class DistributionLayoutTests(unittest.TestCase):
         write("function/faa_main.py", b"pass\n")
         write("plugins/updater/updater.py", b"pass\n")
         write("config/settings.json", b"personal settings")
+        write("card_enhancer_plan/private.json", b"personal plan")
+        write("resource/card_enhancer/!默认.json", b"builtin template")
         write("config/item_ranking_dag_graph.json", b"ranking metadata")
         write("config/cus_images/背包_装备_需使用的/任意通用包裹.png", b"excluded")
         write("plugins/root_entries/extra-entry.exe", b"unlisted executable")
@@ -80,6 +83,8 @@ class DistributionLayoutTests(unittest.TestCase):
             self.assertFalse((release / "plugins/launcher_scripts/bin").exists())
             self.assertFalse((release / "extra-entry.exe").exists())
             self.assertFalse((release / "config/settings.json").exists())
+            self.assertFalse((release / "card_enhancer_plan/private.json").exists())
+            self.assertTrue((release / "resource/card_enhancer/!默认.json").is_file())
             self.assertFalse((release / ".git").exists())
             self.assertFalse((release / "image_resource_db.local.json").exists())
             self.assertFalse((staging / "image_resource_db.local.json").exists())
@@ -106,7 +111,9 @@ class DistributionLayoutTests(unittest.TestCase):
         """只有归档完成并通过发行校验后才删除暂存，源码与其他 dist 文件保留。"""
         with tempfile.TemporaryDirectory(prefix="FAA 发行暂存清理 ") as directory:
             base = Path(directory)
-            source = base / "source"
+            source = base / "_biuld" / "source"
+            history = base / "_Archive" / "FAA构建与发布历史" / "_dist"
+            history.mkdir(parents=True)
             excel = self.fixture(source)
             extra = source / "function/globals/EXTRA.py"
             extra.parent.mkdir(parents=True, exist_ok=True)
@@ -121,9 +128,12 @@ class DistributionLayoutTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 packager.main()
             self.assertFalse(staging.exists())
-            archive = next((base / "_dist").iterdir())
+            archive, = (path for path in history.iterdir() if path.is_dir())
             packager.validate_distribution(archive)
             self.assertEqual((archive / LAUNCHER_EXE).read_bytes(), LAUNCHER_EXE.encode("utf-8"))
+            with ZipFile(packager.distribution_zip_path(archive)) as package:
+                self.assertIsNone(package.testzip())
+                self.assertEqual(package.read(LAUNCHER_EXE), (archive / LAUNCHER_EXE).read_bytes())
             self.assertEqual(retained.read_text(encoding="utf-8"), "keep")
             self.assertTrue((source / ROOT_ENTRY_DIRECTORY / LAUNCHER_EXE).is_file())
 

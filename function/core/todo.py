@@ -2,7 +2,9 @@ import copy
 import datetime
 import json
 import os
+import threading
 import time
+from uuid import uuid4
 
 from function.core.qmw_task_plan_editor import init_db
 from function.scattered.resize_360_windows import batch_resize_window
@@ -19,6 +21,7 @@ from function.common.bg_img_match import loop_match_p_in_w, match_p_in_w
 from function.common.process_manager import close_software_by_title, get_path_and_sub_titles, \
     close_all_software_by_name, start_software_with_args
 from function.common.thread_with_exception import ThreadWithException
+from function.common.run_log_context import RunLogRoute, current_log_route, use_log_route
 from function.core.analyzer_of_loot_logs import update_dag_graph, find_longest_path_from_dag, ranking_read_data
 from function.core.faa.card_limit import normalize_max_card_num
 from function.core.faa.faa_mix import FAA
@@ -64,7 +67,10 @@ class ThreadTodo(QThread):
     signal_todo_lock = pyqtSignal(bool)
     signal_task_failed = pyqtSignal(str)
 
-    def __init__(self, faa_dict, opt, todo_id, running_task_sequence_uuid=None):
+    signal_card_enhancer_event = pyqtSignal(object)
+
+    def __init__(self, faa_dict, opt, todo_id, running_task_sequence_uuid=None, *, temporary_tasks=None,
+                 enhancer_players=None, enhancer_save_images=False, enhancer_snapshot=None):
         """
         :param faa_dict:
         :param opt:
@@ -84,6 +90,14 @@ class ThreadTodo(QThread):
         self.opt = copy.deepcopy(opt)  # 深拷贝 在作战中如果进行更改, 不会生效
 
         self.task_sequence_uuid = running_task_sequence_uuid
+        self.temporary_tasks = copy.deepcopy(temporary_tasks)
+        self.enhancer_players = enhancer_players
+        self.enhancer_save_images = enhancer_save_images
+        self.enhancer_snapshot = copy.deepcopy(enhancer_snapshot)
+        self._enhancer_lock = threading.Lock()
+        self._enhancer_control = None
+        self._enhancer_stop_requested = False
+        self._stop_after_enhancer = False
 
         self.battle_check_interval = 1  # 战斗线程中, 进行一次战斗结束和卡片状态检测的间隔, 其他动作的间隔与该时间成比例
 
@@ -98,6 +112,7 @@ class ThreadTodo(QThread):
         # 多人双Todo线程相关
         self.my_lock = False  # 多人单线程的互锁, 需要彼此完成方可解除对方的锁
         self.todo_id = todo_id
+        self.log_run_id = uuid4().hex
         self.extra_opt = None  # 用来给双单人多线程的2P传递参数
 
         # 高级战斗 - 截图"进程"
@@ -111,6 +126,15 @@ class ThreadTodo(QThread):
             EXTRA.MISU_LOGISTICS = self.opt["advanced_settings"]["misu_logistics_link"]
 
     def stop(self):
+
+        # 强卡可能已经提交消费，必须先确认结果，再允许停止动作队列。
+        with self._enhancer_lock:
+            control = self._enhancer_control
+            self._enhancer_stop_requested = True
+            if control is not None:
+                control.request_stop()
+        if control is not None:
+            self.wait()
 
         # Q thread 线程 stop方法需要自己手写
         # python 默认线程 可用stop线程
@@ -156,6 +180,14 @@ class ThreadTodo(QThread):
         # 删除对象 防止泄露
         self.deleteLater()
 
+    def request_card_enhancer_stop(self):
+        """停止当前强化事项，由序列线程完成核验和退出。"""
+        with self._enhancer_lock:
+            if self._enhancer_control is not None:
+                self._enhancer_control.request_stop()
+            elif self.temporary_tasks is not None:
+                self._stop_after_enhancer = True
+
     def pause(self):
         """暂停"""
         self.mutex.lock()
@@ -187,7 +219,6 @@ class ThreadTodo(QThread):
     @staticmethod
     def model_start_print(text):
         # 在函数执行前发送的信号
-        SIGNAL.PRINT_TO_UI.emit(text="", time=False)
         SIGNAL.PRINT_TO_UI.emit(text=f"[{text}] Link Start!", color_level=1)
 
     @staticmethod
@@ -955,13 +986,14 @@ class ThreadTodo(QThread):
 
         self.model_end_print(text=title_text)
 
-    def batch_use_bag_consumables(self, player: list = None):
+    def batch_use_bag_consumables(self, player: list = None, open_thirteen_spice: bool = False):
 
         title_text = "使用绑定消耗品"
 
         def use_and_report(player_id):
             """每位玩家用完后立即播报已确认的消耗量。"""
-            used = self.faa_dict[player_id].use_bag_consumables()
+            used = self.faa_dict[player_id].use_bag_consumables(
+                open_thirteen_spice=open_thirteen_spice)
             total = sum(used.values())
             SIGNAL.PRINT_TO_UI.emit(text=f"[{title_text}] [{player_id}P] 本次运行总计使用了{total}个物品")
 
@@ -1002,6 +1034,8 @@ class ThreadTodo(QThread):
             count = self.faa_dict[player_id].action_world_boss_sweep()
             if count is None:
                 detail = "未确认扫荡结果，请在游戏中查看"
+            elif count == -1:
+                detail = "当前为休赛季，跳过本次扫荡"
             elif count == 0:
                 detail = "当前无可扫荡次数，请检查今日挑战积分、剩余次数和扫荡券"
             else:
@@ -1893,8 +1927,8 @@ class ThreadTodo(QThread):
                 return invite_success, True, False, error_message
 
             if "WB" in stage_id:
-                faa_a.action_goto_stage(mt_wb_first_time=need_goto_stage)  # 第一次使用 mt_wb_first_time, 之后则不用
-                return True, True, False, None
+                entered = faa_a.action_goto_stage(mt_wb_first_time=need_goto_stage)
+                return entered is not False, True, False, None
 
             # 非魔塔
             if need_goto_stage and (not is_group):
@@ -1937,6 +1971,9 @@ class ThreadTodo(QThread):
                     return [], error_message
 
                 if not goto_stage_and_invite_success:
+                    if stage_id.startswith("WB-"):
+                        SIGNAL.PRINT_TO_UI.emit(text=f"[巅峰对决] [{pid_a}P] 当前为休赛季，跳过本次巅峰对决战斗。")
+                        break
                     SIGNAL.PRINT_TO_UI.emit(
                         text=f"{title}第{battle_count}次, 邀请过程中多次失败,刷新次数达到上限, 跳过本次单本连战")
                     if error_message := self.batch_reload_game(player=player):
@@ -1988,7 +2025,7 @@ class ThreadTodo(QThread):
 
                     # 方案变化的时候刷新一次
                     text_for_print = (
-                        f"{title}第{battle_count}次, 将使用以下配置."
+                        f"{title}将使用以下配置："
                         f"【卡组: {"自动带卡" if auto_carry_card else battle_deck_a}】"
                     )
 
@@ -2174,7 +2211,8 @@ class ThreadTodo(QThread):
             # 根据多次战斗结果组成的list 打印 1本n次 的汇总结果
             end_statistic_print(result_list=result_list)
 
-            SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
+            if not stage_id.startswith("WB-") or len(result_list) == max_times:
+                SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
 
             return None
 
@@ -2244,12 +2282,12 @@ class ThreadTodo(QThread):
 
         # 生成图片
         text = "[{}P] 战利品合计掉落, 识别有效场次:{}".format(player_id, sum(count_match_success_dict["loots"]))
-        SIGNAL.PRINT_TO_UI.emit(text=text, time=False)
-        SIGNAL.IMAGE_TO_UI.emit(image=create_drops_image(count_dict=count_dict["loots"]))
+        SIGNAL.IMAGE_TO_UI.emit(
+            image=create_drops_image(count_dict=count_dict["loots"]), summary=text, player_id=player_id)
 
         text = "[{}P] 宝箱合计掉落, 识别有效场次:{}".format(player_id, sum(count_match_success_dict["chests"]))
-        SIGNAL.PRINT_TO_UI.emit(text=text, time=False)
-        SIGNAL.IMAGE_TO_UI.emit(image=create_drops_image(count_dict=count_dict["chests"]))
+        SIGNAL.IMAGE_TO_UI.emit(
+            image=create_drops_image(count_dict=count_dict["chests"]), summary=text, player_id=player_id)
 
     def battle_1_n_n(self, quest_list, extra_title=None, need_lock=False, task_names=None) -> str | None:
         """
@@ -2273,7 +2311,7 @@ class ThreadTodo(QThread):
 
         if need_lock:
             # 上锁
-            SIGNAL.PRINT_TO_UI.emit(text=f"[双线程单人] {self.todo_id}P已开始任务! 进行自锁!", color_level=3)
+            SIGNAL.PRINT_TO_UI.emit(text=f"[双线程单人] {self.todo_id}P已开始任务! 进行自锁!", color_level=3, shared=True)
             self.my_lock = True
 
         SIGNAL.PRINT_TO_UI.emit(text=f"{title}开始...", color_level=3)
@@ -2287,6 +2325,8 @@ class ThreadTodo(QThread):
                 SIGNAL.PRINT_TO_UI.emit(
                     text=f"{title}{quest.get('stage_id')} 玩家配置无效（{quest.get('player')!r}），跳过")
                 continue
+            if not need_lock and (heading := quest.get("sequence_log_heading")):
+                SIGNAL.PRINT_TO_UI.emit(heading, time=False, task_heading=True)
             if task_names is not None:
                 SIGNAL.PRINT_TO_UI.emit(text=f"[双线程单人] {self.todo_id}P已开始任务{task_names[i]}!", color_level=3)
 
@@ -2358,8 +2398,11 @@ class ThreadTodo(QThread):
         if need_lock:
             SIGNAL.PRINT_TO_UI.emit(
                 text=f"双线程单人功能中, {self.todo_id}P已完成所有任务! 已解锁另一线程!",
-                color_level=3
+                color_level=3, shared=True
             )
+            route = current_log_route()
+            if route is not None:
+                SIGNAL.PRINT_TO_UI.emit(f"{self.todo_id}P 事项全部完成", color_level=3, parallel_event="done")
 
             # 为另一个todo解锁
             self.signal_todo_lock.emit(False)
@@ -2821,16 +2864,25 @@ class ThreadTodo(QThread):
     高级模式
     """
 
-    def task_sequence(self, text_, task_begin_id: int, task_sequence_uuid: str) -> tuple[bool, bool, str | None]:
+    def task_sequence(self, text_, task_begin_id: int, task_sequence_uuid: str, *, tasks=None,
+                      log_depth: int = 0) -> tuple[bool, bool, str | None]:
         """
         自定义任务序列
         :param text_: 其实是title
         :param task_begin_id: 从第几号任务开始
         :param task_sequence_uuid: 任务序列的UUID
+        :param log_depth: 主序列为 0，每嵌套一层加 1，仅用于运行框显示
 
         Returns:
             是否运行常规任务、是否运行自建房，以及登录失败原因；正常结束时原因为 None。
         """
+
+        heading_prefix = f"嵌套序列深度{log_depth} · " if log_depth else ""
+
+        def task_heading(task):
+            """使用编辑器里的原始事项编号与别名，不受跳过或战斗合并影响。"""
+            alias = " ".join(str(task.get("alias") or "").split())
+            return heading_prefix + f"第{task['task_id']}项：{task['task_type']}" + (f"（{alias}）" if alias else "")
 
         def merge_continuous_battle_task(task_sequence: list):
             """将任务序列中, 连续的独立战斗事项完整合并"""
@@ -2842,6 +2894,8 @@ class ThreadTodo(QThread):
             for task in task_sequence:
                 if task["task_type"] == "战斗":
                     task["task_args"]["battle_id"] = task["task_id"]
+                    # 普通战斗合并后仍保留原始事项标题；并行单人战斗由调度入口统一输出分组标题。
+                    task["task_args"]["sequence_log_heading"] = task_heading(task)
                     battle_dict["task_args"].append(task["task_args"])
                 else:
                     # 出现非战斗事项
@@ -2994,7 +3048,7 @@ class ThreadTodo(QThread):
             return data
 
         # 读取json文件
-        task_sequence = read_json_to_task_sequence(task_sequence_uuid)
+        task_sequence = read_json_to_task_sequence(task_sequence_uuid) if tasks is None else copy.deepcopy(tasks)
         main_task_active = False
         active_singleton = False
         # 获取最大task_id
@@ -3023,7 +3077,7 @@ class ThreadTodo(QThread):
                     SIGNAL.PRINT_TO_UI.emit(
                         text=f"[{text_}] 事项 {task['task_id']} 玩家配置无效（{players!r}），跳过")
                     continue
-            if 2 not in self.faa_dict and "player" in args:
+            if 2 not in self.faa_dict and "player" in args and task["task_type"] != "强卡器":
                 args["player"] = 1 if isinstance(args["player"], int) else [1]
             elif (task["task_type"] == "战斗" and len(args["player"]) == 1
                   and _requires_two_battle_players(args.get("stage_id"))
@@ -3041,6 +3095,10 @@ class ThreadTodo(QThread):
         CUS_LOGGER.debug(f"自定义任务序列, 已完成 文件 -> 执行参数的全部转化, 结果: {task_sequence}")
 
         for task in task_sequence:
+            if self._stop_after_enhancer or self._enhancer_stop_requested:
+                break
+            if task["task_type"] not in ("战斗", "战斗-多线程"):
+                SIGNAL.PRINT_TO_UI.emit(task_heading(task), time=False, task_heading=True)
             match task["task_type"]:
                 case "战斗":
                     if error_message := self.battle_1_n_n(
@@ -3051,15 +3109,34 @@ class ThreadTodo(QThread):
                     main_task_active = True
                     active_singleton = False
                 case "战斗-多线程":
+                    # 并行执行时两条线程的日志会交错，启动前只显示一次原始事项范围。
+                    battle_ids = [
+                        quest["battle_id"]
+                        for key in ("solo_quests_1", "solo_quests_2")
+                        for quest in task["task_args"][key]
+                    ]
+                    route = RunLogRoute(getattr(self, "log_run_id", ""), uuid4().hex)
+                    SIGNAL.PRINT_TO_UI.emit(
+                        f"{heading_prefix}第{min(battle_ids)}-{max(battle_ids)}项：多角色单人战斗",
+                        time=False, task_heading=True, log_route=route, parallel_event="begin")
                     self.signal_start_todo_2_battle.emit({
                         "quest_list": task["task_args"]["solo_quests_2"],
                         "extra_title": f"多线程单人",
-                        "need_lock": True
+                        "need_lock": True,
+                        "log_route": route.for_player(2),
                     })
-                    if error_message := self.battle_1_n_n(
-                        quest_list=task["task_args"]["solo_quests_1"],
-                        extra_title=f"多线程单人",
-                        need_lock=True):
+                    completed = False
+                    try:
+                        with use_log_route(route.for_player(1)):
+                            error_message = self.battle_1_n_n(
+                                quest_list=task["task_args"]["solo_quests_1"],
+                                extra_title=f"多线程单人",
+                                need_lock=True)
+                        completed = error_message is None
+                    finally:
+                        SIGNAL.PRINT_TO_UI.emit("", time=False, log_route=route,
+                                                parallel_event="end" if completed else "cancel")
+                    if error_message:
                         return main_task_active, active_singleton, error_message
                     main_task_active = True
                     active_singleton = False
@@ -3180,7 +3257,42 @@ class ThreadTodo(QThread):
                 case "使用消耗品":
                     self.batch_use_bag_consumables(
                         player=task["task_args"]["player"],
+                        open_thirteen_spice=task["task_args"].get("open_thirteen_spice") is True,
                     )
+                    main_task_active = True
+                    active_singleton = False
+
+                case "强卡器":
+                    from function.card_enhancer.runtime.run_control import RunControl
+                    from function.card_enhancer.task import run_task
+
+                    # 双人和旧任务沿用已启用窗口去重。单选 2P 不可在缺少窗口时改为消耗 1P 的卡。
+                    players = self.enhancer_players
+                    if players is None:
+                        selected = task["task_args"].get("player", [1, 2])
+                        if selected not in ([1, 2], [2, 1]):
+                            players = tuple(selected) if selected in ([1], [2]) else ()
+                    control = RunControl()
+                    with self._enhancer_lock:
+                        if self._enhancer_stop_requested or self._stop_after_enhancer:
+                            break
+                        self._enhancer_control = control
+                    details_link = '<a href="faa:enhancement-details">FAA强卡 → 强化详情</a>'
+
+                    SIGNAL.PRINT_TO_UI.emit(text="[强卡器] 开始运行。", color_level=1)
+                    SIGNAL.PRINT_TO_UI.emit(text=f"请到 {details_link} 查看。", color_level=9)
+                    try:
+                        completed = run_task(
+                            self.faa_dict, self.opt, task["task_args"].get("enhancement_plan_uuid"), control,
+                            self.signal_card_enhancer_event.emit, player_selection=players,
+                            save_images=self.enhancer_save_images, snapshot=self.enhancer_snapshot)
+                        self._stop_after_enhancer = not completed
+                    finally:
+                        with self._enhancer_lock:
+                            self._enhancer_control = None
+                        SIGNAL.PRINT_TO_UI.emit(text="[强卡器] 结束运行。", color_level=1)
+                    if not completed or self._enhancer_stop_requested:
+                        return main_task_active, active_singleton, None
                     main_task_active = True
                     active_singleton = False
 
@@ -3256,9 +3368,12 @@ class ThreadTodo(QThread):
                     main_task_active, in_active_singleton, error_message = self.task_sequence(
                         text_="嵌套任务序列",
                         task_begin_id=task["task_args"]["sequence_integer"],
-                        task_sequence_uuid=task["task_args"]["task_sequence_uuid"])
+                        task_sequence_uuid=task["task_args"]["task_sequence_uuid"],
+                        log_depth=log_depth + 1)
                     if error_message:
                         return main_task_active, active_singleton, error_message
+                    if self._stop_after_enhancer or self._enhancer_stop_requested:
+                        return main_task_active, active_singleton, None
                     active_singleton = active_singleton and in_active_singleton
                 case _:
                     # 记录错误日志
@@ -3266,7 +3381,9 @@ class ThreadTodo(QThread):
                     SIGNAL.PRINT_TO_UI.emit(text=error_msg, color_level=3)
                     # 此操作不直接return 不影响其他执行
 
-        # 战斗结束
+        # 只有主序列正常完成才进入收尾阶段，嵌套结束、手动停止和失败不显示完成标题。
+        if log_depth == 0 and not (self._stop_after_enhancer or self._enhancer_stop_requested):
+            SIGNAL.PRINT_TO_UI.emit("任务序列完成｜收尾工作", time=False, task_heading=True)
         self.model_end_print(text=text_)
         return main_task_active, active_singleton, None
 
@@ -3754,7 +3871,12 @@ class ThreadTodo(QThread):
             main_task_active, active_singleton, error_message = self.task_sequence(
                 text_="主序列",
                 task_begin_id=1,
-                task_sequence_uuid=self.task_sequence_uuid)
+                task_sequence_uuid=self.task_sequence_uuid, tasks=self.temporary_tasks)
+            if self._enhancer_stop_requested:
+                return
+            if self._stop_after_enhancer:
+                SIGNAL.END.emit()
+                return
             if error_message:
                 self.signal_task_failed.emit(error_message)
                 return
@@ -3792,10 +3914,11 @@ class ThreadTodo(QThread):
     def run_thread_2(self) -> str | None:
         """多线程作战时的第二线程, 负责2P"""
 
-        error_message = self.battle_1_n_n(
-            quest_list=self.extra_opt["quest_list"],
-            extra_title=self.extra_opt["extra_title"],
-            need_lock=self.extra_opt["need_lock"])
+        with use_log_route(self.extra_opt.get("log_route")):
+            error_message = self.battle_1_n_n(
+                quest_list=self.extra_opt["quest_list"],
+                extra_title=self.extra_opt["extra_title"],
+                need_lock=self.extra_opt["need_lock"])
         self.extra_opt = None
         return error_message
 
@@ -3815,10 +3938,12 @@ class ThreadTodo(QThread):
                 return
 
             args = ["-action:opengame", f"-gid:{game_id}", f"-gaid:{account_id}"]
-            start_software_with_args(executable_path, *args)
+            if not start_software_with_args(executable_path, *args):
+                SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] {pid}P 启动失败，请检查大厅路径及权限。", color_level=1)
+                return
             self.sleep(wait_sleep_time)
 
-            SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] {pid}P游戏大厅已启动.", color_level=1)
+            SIGNAL.PRINT_TO_UI.emit(text=f"[控制游戏大厅] 已请求启动 {pid}P 游戏大厅。", color_level=1)
 
         if not self.opt["login_settings"]["login_open_settings"]:
             return

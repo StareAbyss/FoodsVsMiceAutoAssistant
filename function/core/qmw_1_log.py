@@ -1,16 +1,23 @@
 import base64
 import datetime
+from html import escape
 import os
+from uuid import uuid4
 
 import cv2
 import numpy
 import numpy as np
 from PyQt6 import QtWidgets, QtCore
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QTextCursor
+from PyQt6.QtGui import (
+    QColor, QDesktopServices, QFontMetricsF, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor,
+    QTextFormat, QTextFrameFormat, QTextLength,
+)
 from PyQt6.QtWidgets import QApplication
 
+from function.common.run_log_context import current_log_route
 from function.core.qmw_0_load_ui_file import QMainWindowLoadUI
+from function.widget.run_log_panel import RunLogPanel
 from function.globals import SIGNAL, EXTRA
 from function.globals.get_paths import PATHS
 from function.globals.log import CUS_LOGGER
@@ -30,13 +37,18 @@ class MidSignalPrint:
         # “普通说明”出现多套灰色。复制一份防止调用方意外修改全局配置。
         self.color_scheme = EXTRA.USER_TEXT_COLOR_SCHEMES.get(EXTRA.THEME).copy()
 
-    def emit(self, text, color_level=9, color=None, time=True):
+    def emit(self, text, color_level=9, color=None, time=True, *, task_heading=False,
+             log_route=None, parallel_event="", shared=False):
         """
         打印文本到 日志 + 用户UI
         :param text: 正文文本
         :param color_level: int 1 to 9
         :param color: 支持直接使用颜色代码
         :param time: 是否显示打印时间
+        :param task_heading: 任务序列事项或阶段标题，使用运行框标题色带
+        :param log_route: 可显式传入批次及角色归属，省略则捕获当前业务线程上下文
+        :param parallel_event: 并行批次的开始、角色完成或关闭事件
+        :param shared: 公共同步提示不进入独立的角色日志区
         :return:
         """
         # 用户可在运行中切换亮暗主题，因此每次输出前同步一次色表；否则日志
@@ -47,7 +59,10 @@ class MidSignalPrint:
         elif not color:
             color = self.color_scheme[9]
         # 处理缺省参数
-        self.__signal_1.emit(text, color, time)
+        route = log_route if log_route is not None else current_log_route()
+        if shared and route is not None:
+            route = route.for_player(0)
+        self.__signal_1.emit(text, color, time, task_heading, route, parallel_event)
 
 
 class MidSignalImage:
@@ -57,19 +72,32 @@ class MidSignalImage:
     并调用信号发送真正的图片
     """
 
-    def __init__(self, signal_1):
+    def __init__(self, signal_1, detail_signal):
         super().__init__()
         self.__signal_1 = signal_1
+        self.__detail_signal = detail_signal
 
-    def emit(self, image):
+    def emit(self, image, *, summary=None, player_id=0):
         # 根据 路径 或者 numpy.ndarray 选择是否读取
         if type(image) is not np.ndarray:
             # 读取目标图像,中文路径兼容方案
             image_ndarray = cv2.imdecode(buf=np.fromfile(file=image, dtype=np.uint8), flags=-1)
         else:
             image_ndarray = image
-        # 处理缺省参数
-        self.__signal_1.emit(image_ndarray)
+        if summary is None:
+            self.__signal_1.emit(image_ndarray)
+            return
+
+        # 同一条跨线程消息携带汇总与不可变 PNG 内容，避免后续生成的图片覆盖旧链接。
+        try:
+            encoded_ok, encoded = cv2.imencode('.png', image_ndarray)
+            png = encoded.tobytes() if encoded_ok else b""
+        except cv2.error:
+            png = b""
+        route = current_log_route()
+        if route is not None and player_id in (1, 2):
+            route = route.for_player(player_id)
+        self.__detail_signal.emit(summary, png, player_id, route)
 
 
 class MidSignalDialog:
@@ -90,8 +118,9 @@ class MidSignalDialog:
 
 class QMainWindowLog(QMainWindowLoadUI):
     signal_dialog = pyqtSignal(str, str)  # 标题, 正文
-    signal_print_to_ui_and_info_log = pyqtSignal(str, str, bool)
+    signal_print_to_ui_and_info_log = pyqtSignal(str, str, bool, bool, object, str)
     signal_image_to_ui = pyqtSignal(numpy.ndarray)
+    signal_drop_detail_to_ui = pyqtSignal(str, bytes, int, object)  # 汇总、PNG、玩家、并行批次归属
 
     def __init__(self):
         # 继承父类构造方法
@@ -102,23 +131,84 @@ class QMainWindowLog(QMainWindowLoadUI):
         self.signal_print_to_ui_and_info_log.connect(self.print_to_ui_and_info_log)
 
         # 用于支持 输入 路径 或 numpy.ndarray
-        SIGNAL.IMAGE_TO_UI = MidSignalImage(signal_1=self.signal_image_to_ui)
+        SIGNAL.IMAGE_TO_UI = MidSignalImage(
+            signal_1=self.signal_image_to_ui, detail_signal=self.signal_drop_detail_to_ui)
         self.signal_image_to_ui.connect(self.image_to_ui)
+        self._drop_details = {}
+        self.signal_drop_detail_to_ui.connect(self.drop_detail_to_ui)
 
         # 链接弹窗 仅用于获得代码提示
         SIGNAL.DIALOG = MidSignalDialog(signal_1=self.signal_dialog)
         self.signal_dialog.connect(self.show_dialog)
 
-        # Open links externally so QTextBrowser does not replace the log output.
-        self.TextBrowser.setOpenLinks(False)
+        # 运行框中每个普通或角色日志区均由统一入口打开链接，保留历史。
+        self.TextBrowser = RunLogPanel(self.TextBrowser)
         self.TextBrowser.anchorClicked.connect(self.open_text_browser_link)
 
         # 打印默认输出提示
         self.start_print()
 
-    @staticmethod
-    def open_text_browser_link(url):
+    def open_text_browser_link(self, url):
+        """掉落详情在 FAA 内打开，其余链接仍交给系统浏览器。"""
+        prefix = "faa:drop-detail/"
+        target = url.toString()
+        if target.startswith(prefix):
+            detail = self._drop_details.get(target[len(prefix):])
+            if detail is not None:
+                self.show_drop_detail(*detail)
+            return
         QDesktopServices.openUrl(url)
+
+    def clear_log_history(self):
+        """运行框清屏时释放已不存在的掉落链接数据。"""
+        self.TextBrowser.clear()
+        self._drop_details.clear()
+
+    @QtCore.pyqtSlot(str, bytes, int, object)
+    def drop_detail_to_ui(self, summary: str, png: bytes, player_id: int, route=None):
+        """将一次汇总与其 PNG 绑定到唯一的历史链接，仅在 GUI 线程处理。"""
+        browser = self.TextBrowser.browser_for(route)
+        if browser is None:
+            CUS_LOGGER.info(summary)
+            return
+        content = escape(summary)
+        if png:
+            detail_id = uuid4().hex
+            self._drop_details[detail_id] = (summary, png)
+            link_color = EXTRA.get_user_text_color(5)
+            content += f' <a href="faa:drop-detail/{detail_id}" style="color:#{link_color};">「点击查看掉落详情」</a>'
+        color = EXTRA.USER_TEXT_COLOR_SCHEMES[EXTRA.THEME][9]
+        self._append_log_html(f'<span style="color:#{color};">{content}</span>', browser=browser)
+        browser.verticalScrollBar().setValue(browser.verticalScrollBar().maximum())
+        self.TextBrowser.verticalScrollBar().setValue(self.TextBrowser.verticalScrollBar().maximum())
+        CUS_LOGGER.info(summary)
+
+    def show_drop_detail(self, summary: str, png: bytes):
+        """在独立非模态窗口中按原始像素显示，可滚动查看长图。"""
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(png, "PNG"):
+            return
+
+        dialog = QtWidgets.QDialog(self)
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setWindowTitle(summary)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        scroll = QtWidgets.QScrollArea(dialog)
+        scroll.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop)
+        image = QtWidgets.QLabel()
+        image.setPixmap(pixmap)
+        image.setFixedSize(pixmap.size())
+        scroll.setWidget(image)
+        layout.addWidget(scroll)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close, dialog)
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).setText("关闭")
+        buttons.rejected.connect(dialog.close)
+        layout.addWidget(buttons)
+
+        available = self.screen().availableGeometry()
+        dialog.resize(min(max(320, pixmap.width() + 48), int(available.width() * 0.85)),
+                      min(max(240, pixmap.height() + 96), int(available.height() * 0.85)))
+        dialog.show()
 
     @staticmethod
     def start_print():
@@ -269,27 +359,81 @@ class QMainWindowLog(QMainWindowLoadUI):
             self.log_dialog.deleteLater()
             self.log_dialog = None
 
-    @QtCore.pyqtSlot(str, str, bool)
-    def print_to_ui_and_info_log(self, text: str, color: str, time: bool):
-        """
-        打印文本到输出框和日志
-        """
+    def _append_log_html(self, content: str, *, task_heading: bool = False, browser=None):
+        """在普通或角色日志区使用原生文本格式，标题自动适应可用宽度。"""
+        if browser is None:
+            browser = self.TextBrowser.public
+        cursor = QTextCursor(browser.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        block = QTextBlockFormat()
+        trailer_property = QTextFormat.Property.UserProperty.value
+        if task_heading:
+            if browser.document().isEmpty() or cursor.blockFormat().boolProperty(trailer_property):
+                # 开头或连续标题之间的结构性空段落不应占据正常日志的一整行。
+                spacer = QTextBlockFormat()
+                spacer.setLineHeight(1, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
+                cursor.setBlockFormat(spacer)
+            # 段落背景只覆盖字形行高，无法随行距居中；文本框的实际内边距才会撑高色带。
+            frame_format = QTextFrameFormat()
+            frame_format.setWidth(QTextLength(QTextLength.Type.PercentageLength, 100))
+            frame_format.setBorder(0)
+            frame_format.setPadding(round(QFontMetricsF(browser.font()).height() * 0.2))
+            frame_format.setBackground(QColor("#354354" if EXTRA.THEME == "dark" else "#e5edf6"))
+            title_cursor = cursor.insertFrame(frame_format).firstCursorPosition()
+            title_cursor.insertHtml(content)
+            block.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft)
+            title_cursor.setBlockFormat(block)
 
-        # 时间文本
-        text_time = "[{}] ".format(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")) if time else ""
+            # Qt 在文本框之后自动创建空段落，下一条日志直接复用，而不是额外插入空行。
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            trailer = QTextBlockFormat()
+            trailer.setProperty(trailer_property, True)
+            cursor.setBlockFormat(trailer)
+        else:
+            if browser.document().isEmpty() or cursor.blockFormat().boolProperty(trailer_property):
+                cursor.setBlockFormat(block)
+            else:
+                cursor.insertBlock(block, QTextCharFormat())
+            cursor.insertHtml(content)
+            # 空文档首次插入 HTML 时 Qt 会覆盖初始段落格式，因此插入后再确认格式。
+            cursor.setBlockFormat(block)
+        browser.setTextCursor(cursor)
 
-        # 颜色文本
-        text_all = f'<span style="color:#{color};">{text_time}{text}</span>'
+    @QtCore.pyqtSlot(str, str, bool, bool, object, str)
+    def print_to_ui_and_info_log(self, text: str, color: str, time: bool,
+                                 task_heading: bool = False, route=None, parallel_event: str = ""):
+        """按发出信号时的批次与角色归属显示日志，文件日志保留统一时间线。"""
+        panel = self.TextBrowser
+        if parallel_event in ("end", "cancel"):
+            panel.end_batch(route, cancelled=parallel_event == "cancel")
+            return
+        if parallel_event == "begin":
+            browser = panel.public if panel.accepts_begin(route) else None
+        else:
+            browser = panel.browser_for(route)
+        if browser is None:
+            CUS_LOGGER.info(text)
+            return
+        if task_heading:
+            title_color = "#eaf2fc" if EXTRA.THEME == "dark" else "#30465e"
+            text_all = f'<span style="color:{title_color};font-weight:normal;">{escape(text)}</span>'
+        else:
+            time_format = "%H:%M:%S" if route is not None and route.player_id in (1, 2) else "%Y-%m-%d %H:%M:%S"
+            text_time = "[{}] ".format(datetime.datetime.now().strftime(time_format)) if time else ""
+            text_all = f'<span style="color:#{color};">{text_time}{text}</span>'
 
-        # 输出到输出框
-        self.TextBrowser.append(text_all)
+        self._append_log_html(text_all, task_heading=task_heading, browser=browser)
+        if parallel_event == "begin":
+            panel.begin_batch(route)
+        elif parallel_event == "done":
+            panel.mark_done(route)
+        browser.verticalScrollBar().setValue(browser.verticalScrollBar().maximum())
 
         # 自动滚动到最新消息
         self.TextBrowser.verticalScrollBar().setValue(
             self.TextBrowser.verticalScrollBar().maximum()
         )
 
-        # 输出到日志和运行框
         CUS_LOGGER.info(text)
 
     @QtCore.pyqtSlot(numpy.ndarray)
@@ -310,13 +454,10 @@ class QMainWindowLog(QMainWindowLoadUI):
         # self.TextBrowser.insertHtml(image_html)
 
         # 输出到输出框
-        self.TextBrowser.append(image_html)
+        self._append_log_html(image_html)
 
         # 实时输出
-        cursor = self.TextBrowser.textCursor()
-        cursor.setPosition(cursor.position(), QTextCursor.MoveMode.MoveAnchor)
-        cursor.setPosition(cursor.position() + 1, QTextCursor.MoveMode.KeepAnchor)  # 移动到末尾
-        self.TextBrowser.setTextCursor(cursor)
+        self.TextBrowser.scroll_to_latest()
         QApplication.processEvents()
 
     @QtCore.pyqtSlot(str, str)

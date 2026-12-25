@@ -1,11 +1,14 @@
+import os
 import subprocess
 import time
 
 import psutil
+import pythoncom
 import win32con
 import win32gui
 import win32process
 import winerror
+from win32com.client import VARIANT, dynamic
 
 
 def close_all_software_by_name(software_name: str):
@@ -44,24 +47,63 @@ def close_software_by_title(window_title: str):
     close_hd = win32gui.SendMessage(hd, win32con.WM_CLOSE)
 
 
-def start_software_with_args(executable_path, *args):
-    """启动外部程序，优先让它脱离 FAA 启动器的 Windows Job。"""
+def start_software_with_args(executable_path: str, *args: str) -> bool:
+    """由 Windows 桌面启动游戏大厅，避免 IDE 重启 FAA 时一并清理其子进程。
+
+    Args:
+        executable_path: 游戏大厅的可执行文件路径。
+        *args: 分开传入的游戏和小号参数。
+
+    Returns:
+        是否已发出启动请求。实际窗口仍需通过游戏句柄确认。
+    """
+    def launch_from_desktop() -> None:
+        """取得桌面所在的资源管理器实例，让它负责创建进程。"""
+        swc_desktop = 8
+        swfo_needdispatch = 1
+        hwnd = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        windows = dynamic.Dispatch("Shell.Application").Windows()
+        desktop = windows.FindWindowSW(0, 0, swc_desktop, hwnd, swfo_needdispatch)
+        desktop.Document.Application.ShellExecute(
+            executable_path,
+            subprocess.list2cmdline(args),
+            os.path.dirname(executable_path),
+            "open",
+            win32con.SW_SHOWNORMAL,
+        )
+
+    # ShellExecute 也能打开文档和网址，登录设置在这里仅用于启动本地程序。
+    if not executable_path or not executable_path.lower().endswith(".exe") or not os.path.isfile(executable_path):
+        print(f"[程序开关] 无效的游戏大厅路径：{executable_path}")
+        return False
+    executable_path = os.path.abspath(executable_path)
+    try:
+        # 启动大厅的 Qt 工作线程需要单独初始化 COM。
+        pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
+        try:
+            launch_from_desktop()
+        finally:
+            pythoncom.CoUninitialize()
+        print(f"[程序开关] 已请求 Windows 桌面启动 {executable_path}")
+        return True
+    except (pythoncom.com_error, AttributeError) as error:
+        # 无法访问桌面时保留直接启动能力，但 IDE 仍可能按父子关系关闭大厅。
+        print(f"[程序开关] Windows 桌面不可用，改为直接启动，大厅可能随 FAA 退出：{error}")
+
     command = [executable_path, *args]
     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
         try:
-            # 分离控制台不会阻止继承 Job。独立运行的游戏大厅必须显式脱离。
-            process = subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+            subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
         except OSError as error:
-            if error.winerror != winerror.ERROR_ACCESS_DENIED:
+            if getattr(error, "winerror", None) != winerror.ERROR_ACCESS_DENIED:
                 raise
             # 旧启动器或外部 Job 可能未允许脱离，沿用普通启动以免大厅无法打开。
-            process = subprocess.Popen(command, creationflags=flags)
-        print(f"已启动 {executable_path} 并传递参数 {args}")
-        return process
-    except Exception as e:
-        print(f"启动 {executable_path} 时出错: {e}")
-        return None
+            subprocess.Popen(command, creationflags=flags)
+        return True
+    except OSError as error:
+        print(f"[程序开关] 启动 {executable_path} 时出错：{error}")
+        return False
 
 
 def get_executable_path_by_name(process_name):

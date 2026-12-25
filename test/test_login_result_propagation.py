@@ -36,6 +36,7 @@ class LoginResultPropagationTest(unittest.TestCase):
         """隔离任务文件读取，保留任务分派和嵌套序列的真实代码。"""
         task = SimpleNamespace(
             task_sequence_uuid="test",
+            _stop_after_enhancer=False, _enhancer_stop_requested=False,
             faa_dict={player: Mock() for player in players},
             model_end_print=Mock(), batch_reload_game=Mock(return_value="选服设置错误"),
             batch_get_warm_gift=Mock(), batch_top_up_money=Mock(return_value=None),
@@ -177,10 +178,11 @@ class LoginResultPropagationTest(unittest.TestCase):
         source = ast.parse((root / "function/core/qmw_3_service.py").read_text(encoding="utf-8-sig"))
         handler = next(node for node in ast.walk(source)
                        if isinstance(node, ast.FunctionDef) and node.name == "stop_failed_task")
-        window = SimpleNamespace(thread_todo_running=True)
+        primary_thread = object()
+        window = SimpleNamespace(thread_todo_running=True, thread_todo_1=primary_thread)
         window.todo_end = Mock(side_effect=lambda: setattr(window, "thread_todo_running", False))
         logger = Mock()
-        env = {"self": window, "CUS_LOGGER": logger, "SIGNAL": self.signal}
+        env = {"self": window, "primary_thread": primary_thread, "CUS_LOGGER": logger, "SIGNAL": self.signal}
         exec(compile(ast.Module(body=[handler], type_ignores=[]), "task_failure_receiver", "exec"), env)
         env["stop_failed_task"]("1P登录失败")
         env["stop_failed_task"]("2P登录失败")

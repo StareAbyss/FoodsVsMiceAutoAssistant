@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from function.common.startup_manager import *
 from function.common.update_backup import backup_summary
 from function.common.update_state import detect_local_state
 from function.common.distribution_layout import LAUNCHER_EXE
+from function.common import version_policy
 from function.core.faa.faa_mix import FAA
 from function.core.login_credentials import save_login_credentials
 from function.core.performance_analysis import QMWPerformanceAnalysis, run_analysis_in_thread
@@ -196,6 +198,9 @@ class QMainWindowService(QMainWindowLoadSettings):
         # 线程状态
         self.thread_todo_running = False
         self.todo_timer_running = False
+        self._version_policy_pending = False
+        self._required_version_policy = None
+        self._required_update_dialog = None
 
         self.reply = None
         self.faa = [None, None, None]
@@ -223,6 +228,8 @@ class QMainWindowService(QMainWindowLoadSettings):
         # 额外窗口 - 关卡方案编辑器
         self.window_editor_of_stage_plan = QMWEditorOfStagePlan()
         self.OpenEditorOfStagePlan_Button.clicked.connect(self.click_btn_open_editor_of_stage_plan)
+        self.window_card_enhancer = None
+        self.OpenCardEnhancer_Button.clicked.connect(self.click_btn_open_card_enhancer)
 
         # 额外窗口 - 配置迁移器
         self.window_settings_migrator = QMWSettingsMigrator()
@@ -628,6 +635,89 @@ class QMainWindowService(QMainWindowLoadSettings):
             self.opt["login_credentials"] = credentials
         return True
 
+    def check_minimum_version(self, start_after_check=False) -> None:
+        """启动时最多发起一次下载；检查完成前不启动自动化。"""
+        cache_path = os.path.join(PATHS["root"], version_policy.VERSION_POLICY_CACHE)
+
+        def apply_policy(policy: version_policy.VersionPolicy | None) -> None:
+            """无有效规则时放行；启动参数也必须等同一检查结束。"""
+            self._version_policy_pending = False
+            self._required_version_policy = None
+            try:
+                if policy is not None and policy.requires_update(EXTRA.VERSION):
+                    self._required_version_policy = policy
+            except ValueError as error:
+                CUS_LOGGER.warning(f"[强制更新] [本地版本] {error}，本次不限制运行。")
+            if self._required_version_policy is not None:
+                self._show_required_update()
+            elif start_after_check:
+                self.todo_click_btn()
+
+        now = int(time.time())
+        checked_at = self.opt.get(version_policy.VERSION_POLICY_CHECKED_AT)
+        if version_policy.check_is_recent(checked_at, now):
+            try:
+                policy = version_policy.read_policy_cache(cache_path, checked_at)
+            except (OSError, ValueError, RecursionError) as error:
+                CUS_LOGGER.warning(f"[强制更新] [本地缓存] 无法读取 {cache_path}：{error}，本次不限制运行。")
+                policy = None
+            apply_policy(policy)
+            return
+
+        def on_download_finished(policy: version_policy.VersionPolicy | None, error: str | None) -> None:
+            """只覆盖有效规则，失败仍保留本次尝试的时间以避免重复联网。"""
+            if policy is None:
+                CUS_LOGGER.warning(f"[强制更新] [下载规则] {error}，本次不限制运行。")
+            else:
+                try:
+                    version_policy.write_policy_cache(cache_path, now, policy)
+                except OSError as exc:
+                    CUS_LOGGER.warning(f"[强制更新] [本地缓存] 无法写入 {cache_path}：{exc}，规则仅在本次运行生效。")
+            apply_policy(policy)
+
+        self._version_policy_pending = True
+        self.opt[version_policy.VERSION_POLICY_CHECKED_AT] = now
+        self._settings_write_pending = True
+        self.flush_settings()
+        version_policy.download_version_policy(self, on_download_finished)
+
+    def _allow_automation_start(self) -> bool:
+        """仅拦截启动，不影响终止任务、编辑设置或使用更新功能。"""
+        if self._version_policy_pending:
+            SIGNAL.PRINT_TO_UI.emit("[强制更新] 正在检查最低版本，请稍后再试。", color_level=1)
+            return False
+        if self._required_version_policy is not None:
+            self._show_required_update()
+            return False
+        return True
+
+    def _show_required_update(self) -> None:
+        """共用一个提示窗口，避免定时信号和手动入口同时打开多个弹窗。"""
+        if self._required_update_dialog is not None:
+            self._required_update_dialog.raise_()
+            self._required_update_dialog.activateWindow()
+            return
+        policy = self._required_version_policy
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("请更新 FAA 后再运行")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        dialog.setText(f"当前版本：{EXTRA.VERSION}\n最低支持版本：{policy.minimum_supported_version}\n"
+                       f"新版发行目录：{policy.latest_release_directory}\n\n"
+                       "此版本不能启动任务或定时模式。更新方式：\n"
+                       "1. 到 GitHub 发行版页面下载完整发行包。\n"
+                       "2. 到 FAA 交流 QQ 群的群文件下载完整发行包（国内普通用户推荐）。\n"
+                       "3. 使用 FAA 自带的更新功能：要求能直连 GitHub，不支持跨度过大的版本更新。"
+                       "如果无法更新，请下载完整发行包。")
+        dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
+        github_button = dialog.addButton("打开 GitHub 发行版", QMessageBox.ButtonRole.ActionRole)
+        github_button.clicked.connect(
+            lambda: webbrowser.open("https://github.com/StareAbyss/FoodsVsMiceAutoAssistant/releases"))
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.finished.connect(lambda _: setattr(self, "_required_update_dialog", None))
+        self._required_update_dialog = dialog
+        dialog.show()
+
     def prepare_run_settings(self) -> bool:
         """手动启动前写入凭据，并检查米苏物流地址。"""
         if not self.save_login_credentials_from_ui():
@@ -953,11 +1043,13 @@ class QMainWindowService(QMainWindowLoadSettings):
 
     """主线程管理"""
 
-    def todo_start(self, task_sequence_uuid=None):
-        """
-        todo线程的启动函数
-        task_sequence_uuid为定时启动的uuid
-        """
+    def todo_start(self, task_sequence_uuid=None, *, temporary_tasks=None, temporary_name=None,
+                   enhancer_players=None, enhancer_save_images=False, enhancer_snapshot=None):
+        """统一启动手动、定时和内存中的单例强卡序列。"""
+        if self.is_start or self.is_ending or not self._allow_automation_start():
+            return
+        if temporary_tasks is not None and self.thread_todo_running:
+            return
         if self._settings_migrated:
             SIGNAL.PRINT_TO_UI.emit("[任务序列] 配置已迁移，请重启 FAA 后再启动任务。", color_level=1)
             return
@@ -973,10 +1065,17 @@ class QMainWindowService(QMainWindowLoadSettings):
             run_opt = self.todo_timer_manager.opt
             running_task_sequence_uuid = task_sequence_uuid
 
+        if temporary_tasks is not None:
+            # 保存配置时也可能触发定时序列，单例请求不得抢占已开始的任务。
+            if self.thread_todo_running:
+                return
+            if self.todo_timer_running:
+                self.todo_timer_stop()
+
         self.is_start = True
-        # 先检测是否已经在启动状态, 如果是, 立刻关闭 然后继续执行
+        # 定时任务触发时可能需要替换当前序列。
         if self.thread_todo_running:
-            SIGNAL.PRINT_TO_UI.emit("[定时任务] 检测到线程已启动, 正在关闭", color_level=1)
+            SIGNAL.PRINT_TO_UI.emit("[定时任务] 正在结束当前任务序列", color_level=1)
             self.todo_end()
 
         # 获取窗口名称
@@ -985,6 +1084,8 @@ class QMainWindowService(QMainWindowLoadSettings):
         """UI处理"""
         # 设置flag
         self.thread_todo_running = True
+        if temporary_tasks is None and self.window_card_enhancer is not None:
+            self.window_card_enhancer.executor.set_sequence_running(True)
         # 设置按钮文本
         self.Button_Start.setText("终止任务\nStop")
         if self.todo_timer_running:
@@ -992,13 +1093,15 @@ class QMainWindowService(QMainWindowLoadSettings):
             SIGNAL.PRINT_TO_UI.emit("[定时任务] 本次启动为 定时自启动 不清屏", color_level=1)
         else:
             # 清屏并输出(仅限手动)
-            self.TextBrowser.clear()
+            self.clear_log_history()
             self.start_print()
 
         # 设置输出文本
-        if running_task_sequence_uuid in list(EXTRA.TASK_SEQUENCE_UUID_TO_PATH.keys()):
-            running_task_sequence_path = EXTRA.TASK_SEQUENCE_UUID_TO_PATH[running_task_sequence_uuid]
-            running_task_sequence_name = os.path.splitext(os.path.basename(running_task_sequence_path))[0]
+        running_task_sequence_path = EXTRA.TASK_SEQUENCE_UUID_TO_PATH.get(running_task_sequence_uuid)
+        if temporary_tasks is not None or running_task_sequence_path is not None:
+            running_task_sequence_name = (temporary_name if temporary_tasks is not None else
+                                          os.path.splitext(os.path.basename(running_task_sequence_path))[0])
+            SIGNAL.PRINT_TO_UI.emit("任务序列开始｜前置准备", time=False, task_heading=True)
             SIGNAL.PRINT_TO_UI.emit(
                 f"[任务序列] 链接开始 Todo线程开启 - 执行任务序列: {running_task_sequence_name}",
                 color_level=1)
@@ -1036,12 +1139,19 @@ class QMainWindowService(QMainWindowLoadSettings):
             faa_dict=faa_dict,
             opt=run_opt,
             todo_id=1,
-            running_task_sequence_uuid=running_task_sequence_uuid)
+            running_task_sequence_uuid=running_task_sequence_uuid,
+            temporary_tasks=temporary_tasks,
+            enhancer_players=enhancer_players,
+            enhancer_save_images=enhancer_save_images,
+            enhancer_snapshot=enhancer_snapshot)
+        self.thread_todo_1.signal_card_enhancer_event.connect(self.on_card_enhancer_event)
+
+        primary_thread = self.thread_todo_1
 
         def stop_failed_task(message: str) -> None:
             """停止本轮双线程任务，并只展示最先传回的失败原因。"""
             # 两个Todo可能同时失败；主线程关闭任务后，排队到达的失败信号直接忽略。
-            if not self.thread_todo_running:
+            if not self.thread_todo_running or self.thread_todo_1 is not primary_thread:
                 return
             self.todo_end()
             CUS_LOGGER.error(f"[登录] [任务序列] {message}")
@@ -1062,7 +1172,11 @@ class QMainWindowService(QMainWindowLoadSettings):
         else:
             self.thread_todo_2 = None
 
-        # 启动线程
+        # 启动线程前绑定本次运行，避免旧批次的延迟事件混入下一轮。
+        self.TextBrowser.start_log_run(self.thread_todo_1.log_run_id)
+        if temporary_tasks is not None:
+            plan_uuid = temporary_tasks[0]["task_args"]["enhancement_plan_uuid"]
+            self._card_enhancer_window().executor.on_faa_event(("begin", enhancer_players, plan_uuid))
         self.thread_todo_1.start()
 
         self.is_start = False  # 完成完整启动
@@ -1078,6 +1192,8 @@ class QMainWindowService(QMainWindowLoadSettings):
         """线程处理"""
         CUS_LOGGER.info("[任务序列] 开始关闭全部任务执行线程")
 
+        if not self.thread_todo_running or self.is_ending:
+            return
         self.is_ending = True  # 终止操作正在进行中 放用户疯狂操作
 
         if self.thread_todo_1 is not None:
@@ -1095,8 +1211,14 @@ class QMainWindowService(QMainWindowLoadSettings):
         CUS_LOGGER.debug("[任务序列] 动作处理线程 - 中止流程 - 结束")
 
         """UI处理"""
+        self.TextBrowser.stop_log_run()
         # 设置flag
         self.thread_todo_running = False
+        if self.window_card_enhancer is not None:
+            executor = self.window_card_enhancer.executor
+            if executor.faa_running:
+                executor.on_faa_event(("end",))
+            executor.set_sequence_running(False)
         # 设置按钮文本
         self.Button_Start.setText("执行序列\nLink Start")
         # 设置输出文本
@@ -1120,16 +1242,18 @@ class QMainWindowService(QMainWindowLoadSettings):
     def todo_click_btn(self):
         """战斗开始函数"""
 
+        if self.is_start or self.is_ending:
+            return
         # 线程没有激活
-        if not (self.thread_todo_running or self.is_ending or self.is_start):
-            if self.prepare_run_settings():
+        if not self.thread_todo_running:
+            if self._allow_automation_start() and self.prepare_run_settings():
                 self.todo_start()
 
-        elif not self.is_ending:  # 加强鲁棒性，用于防熊
+        else:
             self.todo_end()
 
     def todo_timer_start(self):
-        if not self.flush_settings():
+        if not self._allow_automation_start() or not self.flush_settings():
             return
         # 检查时间是否重复，方案是否存在
         time_list = []
@@ -1150,7 +1274,7 @@ class QMainWindowService(QMainWindowLoadSettings):
                     return
                 time_list.append(tar_time)
         # 清屏并输出
-        self.TextBrowser.clear()
+        self.clear_log_history()
         self.start_print()
         # 设置按钮文本
         self.Button_StartTimer.setText("关闭定时任务\nTimer Stop")
@@ -1197,8 +1321,10 @@ class QMainWindowService(QMainWindowLoadSettings):
     def todo_timer_click_btn(self):
         """开始计时器"""
 
+        if self.is_start:
+            return
         if not self.todo_timer_running:
-            if self.prepare_run_settings():
+            if self._allow_automation_start() and self.prepare_run_settings():
                 self.todo_timer_start()
         else:
             self.todo_timer_stop()
@@ -1357,6 +1483,98 @@ class QMainWindowService(QMainWindowLoadSettings):
         window.refresh_battle_plan_selector()
         window.show()
 
+    def _card_enhancer_window(self):
+        """按需加载编辑器和图像目录，避免拖慢 FAA 主窗口启动。"""
+        from function.card_enhancer.ui.demo import CardEnhancerPrototype
+
+        if self.window_card_enhancer is None:
+            self.window_card_enhancer = CardEnhancerPrototype(
+                start_in_faa=self.start_single_card_enhancer, stop_in_faa=self.stop_card_enhancer, parent=self)
+            self.window_card_enhancer.setFont(self.font)
+            # 在其他事项运行中首次打开详情，也要立即禁用单例入口。
+            self.window_card_enhancer.executor.set_sequence_running(self.thread_todo_running)
+        return self.window_card_enhancer
+
+    def click_btn_open_card_enhancer(self):
+        window = self._card_enhancer_window()
+        channels = get_player_channels(self.current_window_settings())
+        combo = window.executor.mode_combo
+        for index in range(combo.count()):
+            enabled = all(player in channels for player in combo.itemData(index))
+            if len(combo.itemData(index)) == 2 and len(set(channels.values())) != 2:
+                enabled = False
+            combo.model().item(index).setEnabled(enabled)
+        current = combo.model().item(combo.currentIndex())
+        if not window.executor.faa_running and current is not None and not current.isEnabled():
+            combo.setCurrentIndex(0)
+        if window.isMinimized():
+            window.showNormal()
+        else:
+            window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def open_text_browser_link(self, url):
+        """日志中的强卡链接打开本体的强化详情，其他链接沿用原有行为。"""
+        if url.toString() == "faa:enhancement-details":
+            self.click_btn_open_card_enhancer()
+            window = self._card_enhancer_window()
+            window.primary_tabs.setCurrentWidget(window.executor)
+        else:
+            super().open_text_browser_link(url)
+
+    @QtCore.pyqtSlot(object)
+    def on_card_enhancer_event(self, event):
+        """忽略已停止序列排队发来的详情，保留本轮的监控状态。"""
+        if self.thread_todo_running and self.sender() is self.thread_todo_1:
+            self._card_enhancer_window().executor.on_faa_event(event)
+
+    def start_single_card_enhancer(self, plan_uuid, players, save_images):
+        """把页面上的单例请求交给「执行序列」，完整复用 FAA 启停。"""
+        if self.thread_todo_running or self.is_start or self.is_ending or not self._allow_automation_start():
+            return
+        from function.card_enhancer.runtime.execution_session import require_auto_unlock
+        from function.card_enhancer.task import TEMPORARY_SEQUENCE_NAME, resolve_plan, temporary_sequence
+        from function.card_enhancer.ui.plan_store import save_risk_messages
+
+        window = self._card_enhancer_window()
+        channels = get_player_channels(self.current_window_settings())
+        if any(player not in channels for player in players) or len({channels[p] for p in players}) != len(players):
+            QMessageBox.warning(window, "无法开始强卡", "所选玩家未启用，或两个玩家使用了同一窗口。")
+            return
+        try:
+            # 单例确认前要检查界面上尚未保存的开关和密码。
+            for player in players:
+                require_auto_unlock(player, getattr(self, f"Level2_{player}P_Active").isChecked(),
+                                    getattr(self, f"Level2_{player}P_Password").text())
+            name, plan, rules = resolve_plan(plan_uuid)
+        except Exception as error:
+            QMessageBox.warning(window, "无法开始强卡", str(error))
+            return
+        prompt = [f"使用【{name}】启动「{TEMPORARY_SEQUENCE_NAME}」。",
+                  "也可在 FAA 的任务序列中添加「强卡器」事项。",
+                  "启动和超时恢复时，FAA 会刷新游戏并自动输入二级密码。"]
+        prompt.extend(save_risk_messages(plan))
+        timed = self.todo_timer_running
+        if timed:
+            prompt.insert(0, "FAA定时任务已开启，是否关闭定时任务并执行强卡？")
+        if QMessageBox.question(window, "开始强卡确认", "\n\n".join(prompt),
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        # 确认弹窗期间定时任务可能已启动，不能用单例替换它。
+        if self.thread_todo_running or (self.todo_timer_running and not timed) or not self.prepare_run_settings():
+            return
+        self.todo_start(temporary_tasks=temporary_sequence(plan_uuid), temporary_name=TEMPORARY_SEQUENCE_NAME,
+                        enhancer_players=players, enhancer_save_images=save_images,
+                        enhancer_snapshot=(name, plan, rules))
+
+    def stop_card_enhancer(self):
+        """强卡详情只能中止从该页面启动的单例，普通序列由主窗口停止。"""
+        if (self.thread_todo_running and self.thread_todo_1 is not None
+                and self.thread_todo_1.enhancer_players is not None):
+            self.thread_todo_1.request_card_enhancer_stop()
+
     def click_btn_open_settings_migrator(self):
         window = self.window_settings_migrator
         window.setFont(self.font)
@@ -1369,6 +1587,7 @@ class QMainWindowService(QMainWindowLoadSettings):
         window.setFont(self.font)
         self.set_stylesheet(window)
         window.show()
+        run_analysis_in_thread(self)
         window.raise_()
         window.activateWindow()
 
@@ -2044,17 +2263,8 @@ def faa_start_main(app=None, loading=None, local_state=None):
     QtCore.QTimer.singleShot(0, window.warn_update_backups_if_needed)
     QtCore.QTimer.singleShot(0, window.warn_update_state_if_needed)
 
-    # 性能分析监控启动
-    run_analysis_in_thread(window)
-
-    # 检测启动参数
-    start_with_task = "--start_with_task" in sys.argv
-
-    # 使用 QTimer 在事件循环开始后执行任务
-    if start_with_task:
-        print("检测到启动参数 --start_with_task，将自动开始任务")
-        window.todo_click_btn()
     app.setQuitOnLastWindowClosed(False)  # 禁止自动退出
+    window.check_minimum_version(start_after_check="--start_with_task" in sys.argv)
 
 
 if __name__ == "__main__":

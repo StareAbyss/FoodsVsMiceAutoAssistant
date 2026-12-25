@@ -8,6 +8,23 @@ from function.core.login_credentials import load_login_credentials, save_login_c
 
 
 class LoginCredentialsTest(unittest.TestCase):
+    def test_interrupted_write_preserves_previous_credentials(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "login_credentials.json"
+            save_login_credentials(file_path, {})
+            previous = file_path.read_bytes()
+
+            def partial_write(_data, file, **_kwargs):
+                file.write("{")
+                raise OSError("写入中断")
+
+            with patch("function.core.login_credentials.json.dump", side_effect=partial_write):
+                with self.assertRaises(OSError):
+                    save_login_credentials(file_path, {})
+
+            self.assertEqual(file_path.read_bytes(), previous)
+            self.assertEqual(list(file_path.parent.iterdir()), [file_path])
+
     @patch("function.core.login_credentials.encrypt_data", side_effect=lambda value: f"encrypted:{value}")
     @patch("function.core.login_credentials.decrypt_data", side_effect=lambda value: value.removeprefix("encrypted:"))
     def test_credentials_round_trip_in_one_file(self, _decrypt, _encrypt):
