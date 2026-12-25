@@ -1093,7 +1093,7 @@ class QMainWindowService(QMainWindowLoadSettings):
             SIGNAL.PRINT_TO_UI.emit("[定时任务] 本次启动为 定时自启动 不清屏", color_level=1)
         else:
             # 清屏并输出(仅限手动)
-            self.TextBrowser.clear()
+            self.clear_log_history()
             self.start_print()
 
         # 设置输出文本
@@ -1271,7 +1271,7 @@ class QMainWindowService(QMainWindowLoadSettings):
                     return
                 time_list.append(tar_time)
         # 清屏并输出
-        self.TextBrowser.clear()
+        self.clear_log_history()
         self.start_print()
         # 设置按钮文本
         self.Button_StartTimer.setText("关闭定时任务\nTimer Stop")

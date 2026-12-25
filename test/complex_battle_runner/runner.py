@@ -37,6 +37,8 @@ class _ConsoleImage:
 
     @staticmethod
     def emit(image=None, *args, **kwargs):
+        if summary := kwargs.get("summary"):
+            print(summary, flush=True)
         shape = getattr(image, "shape", None)
         print(f"[复杂关卡测试] 已生成战利品汇总图，尺寸：{shape}", flush=True)
 
