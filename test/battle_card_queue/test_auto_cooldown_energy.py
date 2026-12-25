@@ -61,6 +61,35 @@ class AutoCooldownEnergyTest(unittest.TestCase):
         card.put_card = Mock()
         return card
 
+    def test_destroyed_card_waiting_for_battle_lock_does_not_click(self):
+        # 模拟卡片已等待战斗锁、其间变阵释放旧卡、随后才获得锁的顺序。
+        class RetiredWhileWaiting:
+            def __init__(self, card):
+                self.card = card
+
+            def __enter__(self):
+                self.card.destroy()
+
+            def __exit__(self, *exc):
+                return False
+
+        card = self.make_card("美味计时器", [ROLE_TIMER], True)
+        card.faa.battle_lock = RetiredWhileWaiting(card)
+        self.assertFalse(card.use_card())
+        card.choice_card.assert_not_called()
+        card.put_card.assert_not_called()
+
+    def test_destroyed_trial_card_waiting_for_lock_does_not_click(self):
+        card = self.make_card("美味计时器", [ROLE_TIMER], True)
+        card.get_card_current_img = Mock(return_value=np.zeros((1, 36, 3), dtype=np.uint8))
+        lock = Mock()
+        lock.__enter__ = Mock(side_effect=card.destroy)
+        lock.__exit__ = Mock(return_value=False)
+        card.faa.battle_lock = lock
+        self.assertEqual(card.try_get_img_for_check_card_states(), 0)
+        card.choice_card.assert_not_called()
+        card.put_card.assert_not_called()
+
     def test_low_fire_blocks_both_auto_cards_for_each_player(self):
         for name, role in (("美味计时器", ROLE_TIMER), ("转龙壶", ROLE_DRAGON_POT)):
             for player in (1, 2):

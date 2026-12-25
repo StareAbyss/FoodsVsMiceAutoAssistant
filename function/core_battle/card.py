@@ -310,6 +310,8 @@ class Card:
 
         # 包含点击操作 上锁
         with self.faa.battle_lock:
+            if self.faa is None:  # 等待锁时旧卡可能已被变阵销毁
+                return 0
 
             # 点击 选中卡片 移动到空白位置
             self.try_get_img_for_check_card_states_choice_card()
@@ -415,6 +417,8 @@ class Card:
 
         # 战斗放卡锁，用于防止与特殊放卡放置冲突，点击队列不连贯
         with self.faa.battle_lock:
+            if self.faa is None:  # 等待锁时旧卡可能已被变阵销毁
+                return False
             self.fresh_status()
             # 如果不可用状态 放弃本次用卡
             if not self.status_usable:
