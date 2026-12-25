@@ -1262,7 +1262,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="死神大炮" gold="200000" id="0x1193003f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.20">
+  <Translate desc="死神大炮" gold="200000" id="0x1193003f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.20">
   <Material>
   <raw_item desc="无座巧克力大炮" id="0x1193003e"/>
   <Items>
@@ -1377,7 +1377,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="太阳能高效炉" gold="200000" id="0x1111001f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.20">
+  <Translate desc="太阳能高效炉" gold="200000" id="0x1111001f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.20">
   <Material>
   <raw_item desc="日光炉" id="0x1111001e"/>
   <Items>
@@ -1526,7 +1526,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="祝融喷壶" gold="200000" id="0x1113009f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="祝融喷壶" gold="200000" id="0x1113009f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="强力焦油喷壶" id="0x1113009e"/>
   <Items>
@@ -1549,7 +1549,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="负离子雷电面包" gold="200000" id="0x1113015f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="负离子雷电面包" gold="200000" id="0x1113015f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="节能雷电面包" id="0x1113015e"/>
   <Items>
@@ -1686,7 +1686,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="黑心国王小笼包" gold="200000" id="0x1163001f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="黑心国王小笼包" gold="200000" id="0x1163001f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="红心国王小笼包" id="0x1163001e"/>
   <Items>
@@ -1881,7 +1881,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="乾坤分身袋" gold="200000" id="0x111300ff" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="乾坤分身袋" gold="200000" id="0x111300ff" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="影分身袋" id="0x111300fe"/>
   <Items>
@@ -2792,7 +2792,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="脆心巧克力投手" gold="200000" id="0x1113001f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="脆心巧克力投手" gold="200000" id="0x1113001f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="浓情巧克力投手" id="0x1113001e"/>
   <Items>
@@ -2815,7 +2815,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="水果雪芭投手" gold="200000" id="0x1113018f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="水果雪芭投手" gold="200000" id="0x1113018f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="麦旋风投手" id="0x1113018e"/>
   <Items>
@@ -2838,7 +2838,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="十三香海盐粉" gold="200000" id="0x1112103f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="十三香海盐粉" gold="200000" id="0x1112103f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="芥末海盐粉" id="0x1112103e"/>
   <Items>
@@ -4085,7 +4085,7 @@
   </Translate>
   </Translates>
   <Translates>
-  <Translate desc="仙人掌花刺身" gold="200000" id="0x111304ef" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="仙人掌花刺身" gold="200000" id="0x111304ef" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="仙人球刺身" id="0x111304ee"/>
   <Items>
@@ -4515,7 +4515,7 @@
   </Translates>  
   
   <Translates>	
-  <Translate desc="炙烤五香灯笼鱼" gold="200000" id="0x1112046f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="炙烤五香灯笼鱼" gold="200000" id="0x1112046f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="炙烤辣灯笼鱼" id="0x1112046e"/>
   <Items>
@@ -4540,7 +4540,7 @@
   </Translates>  
   
   <Translates>	
-  <Translate desc="流心莓果点心" gold="200000" id="0x1112047f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+  <Translate desc="流心莓果点心" gold="200000" id="0x1112047f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
   <Material>
   <raw_item desc="薄荷莓果点心" id="0x1112047e"/>
   <Items>
@@ -5558,7 +5558,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="未来时光机" gold="200000" id="0x1132204f " insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="未来时光机" gold="200000" id="0x1132204f " insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="超载时光机" id="0x1132204e" />
    <Items> 
@@ -6209,7 +6209,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="女王多拿滋" gold="200000" id="0x1112225f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="女王多拿滋" gold="200000" id="0x1112225f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="仙女多拿滋" id="0x1112225e" />
    <Items> 
@@ -6236,7 +6236,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="迅捷冷萃机" gold="200000" id="0x1112226f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="迅捷冷萃机" gold="200000" id="0x1112226f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="低温冷萃机" id="0x1112226e" />
    <Items> 
@@ -6497,7 +6497,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="柿柿如意" gold="200000" id="0x1112234f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="柿柿如意" gold="200000" id="0x1112234f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="成熟柿柿" id="0x1112234e" />
    <Items> 
@@ -7225,7 +7225,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="璀璨金牛烟花" gold="200000" id="0x1132207f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="璀璨金牛烟花" gold="200000" id="0x1132207f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="迷幻金牛烟花" id="0x1114022e" />
    <Items> 
@@ -7280,7 +7280,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="拉丝披萨炉" gold="200000" id="0x1112249f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="拉丝披萨炉" gold="200000" id="0x1112249f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="香脆披萨炉" id="0x1112249e" />
    <Items> 
@@ -7303,7 +7303,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="大菠萝榨汁机" gold="200000" id="0x1112250f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="大菠萝榨汁机" gold="200000" id="0x1112250f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="苹果榨汁机" id="0x1112250e" />
    <Items> 
@@ -7329,7 +7329,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="莲花玉兔灯笼" gold="200000" id="0x1112107f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="莲花玉兔灯笼" gold="200000" id="0x1112107f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="广寒玉兔灯笼" id="0x1112107e" />
    <Items> 
@@ -7355,7 +7355,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="9周年SSR草扇" gold="200000" id="0x1119021f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="9周年SSR草扇" gold="200000" id="0x1119021f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="9周年超能扇" id="0x1119021e" />
    <Items> 
@@ -7422,7 +7422,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="质子柠檬爆弹" gold="200000" id="0x1112071f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="质子柠檬爆弹" gold="200000" id="0x1112071f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="电子柠檬爆弹" id="0x1112071e" />
    <Items> 
@@ -7449,7 +7449,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="10周年礼花" gold="200000" id="0x1112027f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="10周年礼花" gold="200000" id="0x1112027f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="10周年爆竹" id="0x1112027e" />
    <Items> 
@@ -7696,7 +7696,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="8周年红丝绒" gold="200000" id="0x1113109f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="8周年红丝绒" gold="200000" id="0x1113109f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="8周年慕斯" id="0x1113109e" />
    <Items> 
@@ -7870,7 +7870,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="艺术家猴赛雷" gold="200000" id="0x1112259f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="艺术家猴赛雷" gold="200000" id="0x1112259f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="捕风手猴赛雷" id="0x1112259e" />
    <Items> 
@@ -7926,7 +7926,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="皇族咖啡粉" gold="200000" id="0x113e002f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="皇族咖啡粉" gold="200000" id="0x113e002f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="名贵咖啡粉" id="0x113e002e" />
    <Items> 
@@ -7957,7 +7957,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="魔鬼辣椒粉" gold="200000" id="0x1112022f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="魔鬼辣椒粉" gold="200000" id="0x1112022f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="火爆辣椒粉" id="0x1112022e" />
    <Items> 
@@ -8051,7 +8051,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="佛跳墙龙须面" gold="200000" id="0x1112213f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="佛跳墙龙须面" gold="200000" id="0x1112213f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="三鲜龙须面" id="0x1112213e" />
    <Items> 
@@ -8080,7 +8080,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="糯叽叽冰兔菓子" gold="200000" id="0x1112084f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="糯叽叽冰兔菓子" gold="200000" id="0x1112084f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="流心冰兔菓子" id="0x1112084e" />
    <Items> 
@@ -8633,7 +8633,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="金丝椰子果" gold="200000" id="0x1114024f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="金丝椰子果" gold="200000" id="0x1114024f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="浓香椰子果" id="0x1114024e" />
    <Items> 
@@ -8818,7 +8818,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="12周年狂暴饮料" gold="200000" id="0x1112077f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="12周年狂暴饮料" gold="200000" id="0x1112077f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="12周年活力饮料" id="0x1112077e" />
    <Items> 
@@ -8844,7 +8844,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="传奇丸子厨师" gold="200000" id="0x1112282f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="传奇丸子厨师" gold="200000" id="0x1112282f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="盛宴丸子厨师" id="0x1112282e" />
    <Items> 
@@ -9095,7 +9095,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="忘忧浮生茶" gold="200000" id="0x1112286f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="忘忧浮生茶" gold="200000" id="0x1112286f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="清心浮生茶" id="0x1112286e" />
    <Items> 
@@ -9127,7 +9127,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="金汤桥头米线" gold="200000" id="0x1112287f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="金汤桥头米线" gold="200000" id="0x1112287f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="灵泉桥头米线" id="0x1112287e" />
    <Items> 
@@ -9159,7 +9159,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="梦境灯影花糕" gold="200000" id="0x1112288f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="梦境灯影花糕" gold="200000" id="0x1112288f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="初见灯影花糕" id="0x1112288e" />
    <Items> 
@@ -9250,7 +9250,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="桑巴牛油果" gold="200000" id="0x1112291f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="桑巴牛油果" gold="200000" id="0x1112291f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="沙沙牛油果" id="0x1112291e" />
    <Items> 
@@ -9333,7 +9333,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="变态辣仔鸡" gold="200000" id="0x1112294f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="变态辣仔鸡" gold="200000" id="0x1112294f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="酥麻靓仔鸡" id="0x1112294e" />
    <Items> 
@@ -9657,7 +9657,7 @@
  </Translate>
  </Translates>
  <Translates>
-   <Translate desc="焦糖地心火栗" gold="200000" id="0x1112303f" insurance="5000" minlevel="12" probability="0.20" rate_factor="1.80">
+   <Translate desc="焦糖地心火栗" gold="200000" id="0x1112303f" insurance="1500" minlevel="12" probability="0.20" rate_factor="1.80">
    <Material>
    <raw_item desc="碳烤地心火栗" id="0x1112303e" />
    <Items> 
@@ -10826,12 +10826,12 @@
   <!-- mosaic能镶嵌的武器 以 “ | ” 分割 -->
   
     <!-- 主武器-->
-  <Item desc="激光宝石" id="0x14801010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14e01730"/>
-  <Item desc="冰冻宝石" id="0x14802010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14e01730"/>
-  <Item desc="轰炸宝石" id="0x14803010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14e01730"/>
-  <Item desc="对战轰炸宝石" id="0x14804010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14e01730"/>
-  <Item desc="神圣宝石" id="0x14805010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14e01730"/>
-  <Item desc="对战雾宝石" id="0x14806010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14e01730"/>
+  <Item desc="激光宝石" id="0x14801010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14111800"/>
+  <Item desc="冰冻宝石" id="0x14802010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14111800"/>
+  <Item desc="轰炸宝石" id="0x14803010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14111800"/>
+  <Item desc="对战轰炸宝石" id="0x14804010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14111800"/>
+  <Item desc="神圣宝石" id="0x14805010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14111800"/>
+  <Item desc="对战雾宝石" id="0x14806010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120300|0x14120330|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100|0x14130200|0x14111800"/>
   <Item desc="攻击宝石" id="0x1480d010" mosaic="0x14110100|0x14110200|0x14120100|0x14110b00|0x14110300|0x14110400|0x14110500|0x14110700|0x14110600|0x14120200|0x14110800|0x14111900|0x14110900|0x14120400|0x14120500|0x14120600|0x14120700|0x14120800|0x14120900|0x14130100"/>
   
   <Item desc="星光宝石" id="0x14807010" mosaic="0x14110200"/>
@@ -11136,6 +11136,9 @@
 		<Item id="0x1113022f" desc="九天皓日火龙果"/>
 		<Item id="0x1113009f" desc="祝融喷壶"/>
 		<Item id="0x1113015f" desc="负离子雷电面包"/>
+		<Item id="0x11700140" desc="麻辣负离子面包"/>
+		<Item id="0x1170014e" desc="魔鬼辣负离子面包"/>
+		<Item id="0x1170014f" desc="皇族负离子面包"/>
 		<Item id="0x1115003f" desc="龙门鲈鱼"/>
 		
 		<Item id="0x11130304" desc="呆呆鸡"/>

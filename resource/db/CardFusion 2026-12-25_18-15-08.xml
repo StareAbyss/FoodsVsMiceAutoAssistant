@@ -96,6 +96,12 @@
 					<item item_id="0x1113107f" main_level="-1"/>
 				</cost>
 			</element>
+			<element recipe_id="0x12b002b0" recipe_type="1" recipe_name="负离子面包初级融合菜谱[失重]" main_id="0x1113015f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700140" name="麻辣负离子面包" desc="[麻辣电流]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112294f" main_level="-1"/>
+				</cost>
+			</element>
 		</fusion_tab>
 		
 		<fusion_tab type="14" name="深度融合" minStar="5">
@@ -172,6 +178,12 @@
 					<item item_id="0x1112274f" main_level="-1"/>
 				</cost>
 			</element>
+			<element recipe_id="0x12b002c0" recipe_type="1" recipe_name="负离子面包深度融合菜谱[失重]" main_id="0x11700140" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170014e" name="魔鬼辣负离子面包" desc="[麻辣电流]&amp;[产火能力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112022f" main_level="-1"/>
+				</cost>
+			</element>
 		</fusion_tab>	
 		
 		<fusion_tab type="15" name="灵魂融合" minStar="5">
@@ -246,6 +258,12 @@
 				<obtain id="0x1170013f" name="觉醒旋转咖啡壶" desc="[攻击力]&amp;[攻击力]&amp;[攻击力]" GoldType = "0"/>
 				<cost>
 					<item item_id="0x113e003f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b002d0" recipe_type="1" recipe_name="负离子面包灵魂融合菜谱[失重]" main_id="0x1170014e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170014f" name="皇族负离子面包" desc="[麻辣电流]&amp;[产火能力]&amp;[伤害提升]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x113e002f" main_level="-1"/>
 				</cost>
 			</element>
 		</fusion_tab>
