@@ -1101,6 +1101,7 @@ class QMainWindowService(QMainWindowLoadSettings):
         if temporary_tasks is not None or running_task_sequence_path is not None:
             running_task_sequence_name = (temporary_name if temporary_tasks is not None else
                                           os.path.splitext(os.path.basename(running_task_sequence_path))[0])
+            SIGNAL.PRINT_TO_UI.emit("任务序列开始｜前置准备", time=False, task_heading=True)
             SIGNAL.PRINT_TO_UI.emit(
                 f"[任务序列] 链接开始 Todo线程开启 - 执行任务序列: {running_task_sequence_name}",
                 color_level=1)
@@ -1171,7 +1172,8 @@ class QMainWindowService(QMainWindowLoadSettings):
         else:
             self.thread_todo_2 = None
 
-        # 启动线程
+        # 启动线程前绑定本次运行，避免旧批次的延迟事件混入下一轮。
+        self.TextBrowser.start_log_run(self.thread_todo_1.log_run_id)
         if temporary_tasks is not None:
             plan_uuid = temporary_tasks[0]["task_args"]["enhancement_plan_uuid"]
             self._card_enhancer_window().executor.on_faa_event(("begin", enhancer_players, plan_uuid))
@@ -1209,6 +1211,7 @@ class QMainWindowService(QMainWindowLoadSettings):
         CUS_LOGGER.debug("[任务序列] 动作处理线程 - 中止流程 - 结束")
 
         """UI处理"""
+        self.TextBrowser.stop_log_run()
         # 设置flag
         self.thread_todo_running = False
         if self.window_card_enhancer is not None:

@@ -1,6 +1,7 @@
 import ctypes
 import threading
 
+from function.common.run_log_context import current_log_route, use_log_route
 from function.globals import SIGNAL
 from function.globals.log import CUS_LOGGER
 from function.scattered.output_error import error_by_merged_dialog
@@ -33,18 +34,21 @@ class ThreadWithException(threading.Thread):
 
         # 额外参数
         self.return_value = None  # 用于获取函数返回值
+        # 子线程沿用创建者的并行批次和角色归属，不能从日志正文猜测。
+        self._log_route = current_log_route()
 
     def run(self):
-        try:
-            if self.is_print:
-                CUS_LOGGER.debug(f"[{self.name}] Start")
-            self.return_value = self.target(**self.kwargs)
-        except Exception as e:
-            SIGNAL.PRINT_TO_UI.emit(f"任务发生错误, 子线程已中断, 详见日志或信息框体.")
-            error_by_merged_dialog(e=e, extra_message=f"任务执行器的子线程中发生错误 - {self.name}")
-        finally:
-            if self.is_print:
-                CUS_LOGGER.debug(f"[{self.name}] End")
+        with use_log_route(getattr(self, "_log_route", None)):
+            try:
+                if self.is_print:
+                    CUS_LOGGER.debug(f"[{self.name}] Start")
+                self.return_value = self.target(**self.kwargs)
+            except Exception as e:
+                SIGNAL.PRINT_TO_UI.emit(f"任务发生错误, 子线程已中断, 详见日志或信息框体.")
+                error_by_merged_dialog(e=e, extra_message=f"任务执行器的子线程中发生错误 - {self.name}")
+            finally:
+                if self.is_print:
+                    CUS_LOGGER.debug(f"[{self.name}] End")
 
     def get_id(self):
         """获取进程的唯一id"""

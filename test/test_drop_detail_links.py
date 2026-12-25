@@ -2,6 +2,7 @@
 import ast
 import base64
 import datetime
+import math
 from html import escape
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,8 +18,10 @@ import numpy
 import numpy as np
 from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QPixmap, QTextCursor
+from PyQt6.QtGui import (QColor, QFontMetricsF, QPixmap, QTextBlockFormat, QTextCharFormat,
+                         QTextCursor, QTextFormat, QTextFrameFormat, QTextLength)
 from PyQt6.QtWidgets import QApplication
+from function.common.run_log_context import current_log_route
 
 
 class DropDetailLinksTest(TestCase):
@@ -27,8 +30,11 @@ class DropDetailLinksTest(TestCase):
         class WindowBase(QtWidgets.QMainWindow):
             def __init__(self):
                 super().__init__()
-                self.TextBrowser = QtWidgets.QTextBrowser(self)
-                self.setCentralWidget(self.TextBrowser)
+                container = QtWidgets.QWidget(self)
+                self.setCentralWidget(container)
+                layout = QtWidgets.QVBoxLayout(container)
+                self.TextBrowser = QtWidgets.QTextBrowser(container)
+                layout.addWidget(self.TextBrowser)
 
         logger, external = Mock(), Mock()
         extra = SimpleNamespace(THEME="light", USER_TEXT_COLOR_SCHEMES={"light": {9: "505050"}}, get_user_text_color=lambda _level: "505050")
@@ -37,6 +43,9 @@ class DropDetailLinksTest(TestCase):
         classes = [node for node in ast.parse(path.read_bytes()).body if isinstance(node, ast.ClassDef)]
         env = dict(globals(), QMainWindowLoadUI=WindowBase, EXTRA=extra, SIGNAL=signal,
                    CUS_LOGGER=logger, QDesktopServices=SimpleNamespace(openUrl=external))
+        panel_path = path.parents[1] / "widget/run_log_panel.py"
+        panel_classes = [node for node in ast.parse(panel_path.read_bytes()).body if isinstance(node, ast.ClassDef)]
+        exec(compile(ast.Module(body=panel_classes, type_ignores=[]), str(panel_path), "exec"), env)
         exec(compile(ast.Module(body=classes, type_ignores=[]), str(path), "exec"), env)
         log = env["QMainWindowLog"]
 
@@ -47,6 +56,7 @@ class DropDetailLinksTest(TestCase):
 
         win = Window()
         win.show()
+        browser = win.TextBrowser.public
         self.addCleanup(win.close)
         def drain():
             for _ in range(5):
@@ -71,7 +81,7 @@ class DropDetailLinksTest(TestCase):
         self.assertFalse(win._drop_details)
         drain()
         links = []
-        block = win.TextBrowser.document().begin()
+        block = browser.document().begin()
         while block.isValid():
             fragment = block.begin()
             while not fragment.atEnd():
@@ -83,10 +93,10 @@ class DropDetailLinksTest(TestCase):
             block = block.next()
         self.assertEqual(len(links), 3)
         self.assertEqual(logger.info.call_args_list, [call(s1), call(s2), call(s1)])
-        self.assertNotIn("<img", win.TextBrowser.toHtml())
+        self.assertNotIn("<img", browser.toHtml())
         for idx, size, rgb in ((2, (80, 55), (0, 0, 255)), (0, (1200, 1800), (255, 0, 0)),
                                (1, (70, 40), (0, 255, 0)), (0, (1200, 1800), (255, 0, 0))):
-            win.TextBrowser.anchorClicked.emit(QtCore.QUrl(links[idx]))
+            browser.anchorClicked.emit(QtCore.QUrl(links[idx]))
             drain()
             dialog = next(d for d in win.findChildren(QtWidgets.QDialog) if d.isVisible())
             scroll = dialog.findChild(QtWidgets.QScrollArea)
@@ -106,14 +116,14 @@ class DropDetailLinksTest(TestCase):
         self.assertEqual(external.call_count, 1)
         signal.IMAGE_TO_UI.emit(np.zeros((2, 2, 3), np.uint8))
         drain()
-        self.assertIn("<img", win.TextBrowser.toHtml())
+        self.assertIn("<img", browser.toHtml())
         signal.IMAGE_TO_UI.emit(np.empty((0, 0, 3), np.uint8), summary="失败", player_id=1)
         drain()
         self.assertEqual(len(win._drop_details), 3)
         self.assertEqual(logger.info.call_args_list[-1], call("失败"))
         win.clear_log_history()
         self.assertFalse(win._drop_details)
-        self.assertTrue(win.TextBrowser.document().isEmpty())
+        self.assertTrue(browser.document().isEmpty())
         win.open_text_browser_link(QtCore.QUrl(links[0]))
         self.assertEqual(external.call_count, 1)
 
