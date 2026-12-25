@@ -1,5 +1,4 @@
 import multiprocessing
-import os
 import sys
 import traceback
 from pathlib import Path
@@ -37,9 +36,8 @@ class StartupController(QtCore.QObject):
             from function.card_enhancer.paths import enhancer_plan_dir
             enhancer_plan_dir()
             faa_start_main(self.app, self.loading, local_state=local_state)
-            if os.getenv("FAA_BASE_URL") and os.getenv("FAA_UPLOAD_KEY"):
-                from function.card_enhancer.runtime.statistics_upload import start_uploads
-                QtCore.QTimer.singleShot(0, start_uploads)
+            from function.card_enhancer.runtime.statistics_upload import start_uploads
+            QtCore.QTimer.singleShot(0, start_uploads)
         except Exception:
             self.loading.update_progress(0, "FAA 启动失败，请查看错误信息。")
             QMessageBox.critical(None, "FAA 启动失败", traceback.format_exc())

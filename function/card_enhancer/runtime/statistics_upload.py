@@ -27,6 +27,10 @@ CLOVER_CODES = {name: level for level, name in CLOVER_NAMES.items()}
 CLOVER_CODES.update({"S四叶草": 7, "蛇草": 11})
 BACKOFF = (5, 15, 60)
 
+# 公开客户端分发标识，仅用于标记 FAA 来源和限流，不是用户账号或管理密钥。
+DEFAULT_BASE_URL = "https://game.mstrack.cn"
+DEFAULT_UPLOAD_KEY = "677FFDD6C1D5516269B5C3CF95D326B21FB89FF918E15A937A5242B43D026C77"
+
 
 def _warn(message):
     """只输出本地定义的错误原因，不记录请求头、响应正文或含凭据的网络异常。"""
@@ -55,7 +59,7 @@ def upload_record(event, confirmed_ms):
     if type(confirmed_ms) is not int or confirmed_ms <= 0:
         raise ValueError("缺少确认时间")
     original = event.original_success_rate
-    return {
+    record = {
         "时间戳": confirmed_ms,
         "主卡": _card(event.main),
         "副卡": [_card(card) for card in event.subs if card is not None],
@@ -64,6 +68,10 @@ def upload_record(event, confirmed_ms):
         "额外成功率": event.extra_success_rate if original is not None else None,
         "成功": int(event.result),
     }
+    if event.clover_name is not None:
+        # 使用四叶草时记录强化前的绑定状态；等级未知仍可记录绑定，未用草则省略字段。
+        record["四叶草绑定"] = None if event.clover_bound is None else int(event.clover_bound)
+    return record
 
 
 def _valid_record(record):
@@ -82,13 +90,19 @@ def _valid_record(record):
     def rate(value):
         return value is None or (type(value) in (int, float) and math.isfinite(value) and value >= 0)
 
-    return (isinstance(record, dict) and set(record) == {"时间戳", "主卡", "副卡", "四叶草", "成功率", "额外成功率", "成功"}
-            and type(record["时间戳"]) is int and record["时间戳"] > 0 and card(record["主卡"])
+    required = {"时间戳", "主卡", "副卡", "四叶草", "成功率", "成功"}
+    optional = {"额外成功率", "四叶草绑定"}
+    if not isinstance(record, dict) or not required <= set(record) <= required | optional:
+        return False
+    clover_bound = record.get("四叶草绑定")
+    extra_rate = record.get("额外成功率")
+    return (type(record["时间戳"]) is int and record["时间戳"] > 0 and card(record["主卡"])
             and isinstance(record["副卡"], list) and 1 <= len(record["副卡"]) <= 3
             and all(card(value) for value in record["副卡"])
             and (record["四叶草"] is None or number(record["四叶草"], 0, 11))
-            and rate(record["成功率"]) and rate(record["额外成功率"])
-            and (record["成功率"] is not None or record["额外成功率"] is None)
+            and (clover_bound is None or (record["四叶草"] != 0 and number(clover_bound, 0, 1)))
+            and rate(record["成功率"]) and rate(extra_rate)
+            and (record["成功率"] is not None or extra_rate is None)
             and number(record["成功"], 0, 1))
 
 
@@ -207,15 +221,23 @@ _sender = None
 _sender_lock = threading.Lock()
 
 
+def _upload_config():
+    """默认使用正式客户端配置；自定义站点必须显式提供自己的标识。"""
+    base = os.getenv("FAA_BASE_URL", DEFAULT_BASE_URL).strip()
+    key = os.getenv("FAA_UPLOAD_KEY")
+    if key is None:
+        key = DEFAULT_UPLOAD_KEY if base.rstrip("/") == DEFAULT_BASE_URL.rstrip("/") else ""
+    return base, key.strip()
+
+
 def start_uploads():
-    """从维护者配置初始化，未配置时只写原有本地统计。"""
+    """初始化后台发送；显式清空标识时只写原有本地统计。"""
     global _sender
     with _sender_lock:
         if _sender is not None:
             return _sender
-        base = os.getenv("FAA_BASE_URL", "").strip()
-        key = os.getenv("FAA_UPLOAD_KEY", "").strip()
-        if not base and not key:
+        base, key = _upload_config()
+        if not key:
             return None
         try:
             sender = UploadQueue(base, key, enhancer_data_dir() / "upload_queue")
