@@ -37,8 +37,10 @@ def virtual_clock():
 class BagDictionaryTests(unittest.TestCase):
     def setUp(self):
         self.faa = SimpleNamespace(handle=1, handle_360=2, player=1,
-                                   action_bottom_menu=Mock(return_value=True), action_exit=Mock(), print_debug=Mock())
-        self.templates = {name: np.zeros((26, 31, 4), np.uint8) for name in ("A.png", "B.png", "C.png")}
+                                   action_bottom_menu=Mock(return_value=True), action_exit=Mock(), print_debug=Mock(),
+                                   reload_game=Mock(return_value=(True, "")))
+        self.templates = {name: np.full((26, 31, 4), index, np.uint8)
+                          for index, name in enumerate(("A.png", "B.png", "C.png"))}
         resources = patch.dict(g_resources.RESOURCE_P, {
             "item": dict(self.templates, **{"物品-背包-使用.png": object(), "物品-背包-使用-被选中.png": object()}),
             "common": {"退出.png": object(), "退出_被选中.png": object()},
@@ -52,6 +54,7 @@ class BagDictionaryTests(unittest.TestCase):
         """运行真实计量及单次使用，只替换页面识别、数字读取、队列和时钟。"""
         names = tuple(items)
         stock = {name: 20 for name in names} if stock is None else dict(stock)
+        self.stock = stock
         events = []
 
         def row():
@@ -133,24 +136,34 @@ class BagDictionaryTests(unittest.TestCase):
                 self.assertEqual(len(submitted), min(stock, 999))
 
     def test_three_failures_stop_all_items_and_emit_existing_dialog(self):
-        result, submitted = self.execute({"A.png": 999, "B.png": 6}, outcomes=[False] * 3)
-        self.assertEqual((result, submitted), ({"A.png": 0, "B.png": 0}, ["A.png"] * 3))
-        self.assertEqual(self.finish.mock_calls, [
-            call.reward(self.faa, None),
-            call.backpack(mode="普通红叉", raw_range=[896, 39, 938, 82]),
-            call.log.emit(text="[1P] 使用消耗品出现错误，背包满了。", color_level=3),
-            call.dialog(title="[1P] 物品使用已停止", text="使用消耗品出现错误，背包满了。"),
-        ])
+        result, submitted = self.execute({"A.png": 999, "B.png": 999}, outcomes=[False] * 6)
+        self.assertEqual((result, submitted), ({"A.png": 0, "B.png": 0}, ["A.png"] * 6))
+        self.faa.reload_game.assert_called_once()
+        self.dialog.emit.assert_called_once_with(title="[1P] 物品使用已停止", text="背包满了，不再重试。")
 
-    def test_success_resets_failure_streak(self):
-        result, submitted = self.execute({"A.png": 2}, outcomes=[False, False, True, False, False, True])
-        self.assertEqual((result, len(submitted)), ({"A.png": 2}, 6))
-        self.dialog.emit.assert_not_called()
+    def test_rate_card_stale_quantity_never_replays_click(self):
+        for name in ("物品-双暴卡.png", "物品-三暴卡.png"):
+            for refreshed_count in (9, 10):
+                with self.subTest(name=name, refreshed_count=refreshed_count):
+                    self.faa.reload_game.reset_mock()
+                    amount = {name: 10}
+                    self.faa.reload_game.side_effect = lambda: (self.stock.update({name: refreshed_count}) or True, "")
+                    with patch.dict(g_resources.RESOURCE_P["item"], {name: self.templates["A.png"]}):
+                        result, clicks = self.execute({name: 1}, outcomes=[False], stock=amount)
+                    self.assertEqual(clicks, [name])
+                    self.assertEqual(result[name], 10 - refreshed_count)
+                    self.faa.reload_game.assert_called_once()
 
     def test_failure_on_B_preserves_A_confirmed_usage(self):
-        result, submitted = self.execute({"A.png": 1, "B.png": 6}, outcomes=[True, False, False, False])
-        self.assertEqual(result, {"A.png": 1, "B.png": 0})
-        self.assertEqual(submitted, ["A.png"] + ["B.png"] * 3)
+        result, submitted = self.execute({"A.png": 1, "B.png": 6}, outcomes=[True, True] + [False] * 5)
+        self.assertEqual(result, {"A.png": 1, "B.png": 1})
+        self.assertEqual(submitted, ["A.png"] + ["B.png"] * 6)
+
+    def test_success_resets_failure_streak(self):
+        result, submitted = self.execute({"A.png": 999}, stock={"A.png": 3},
+                                         outcomes=[False, False, True, False, False, True, True])
+        self.assertEqual((result["A.png"], len(submitted)), (3, 7))
+        self.faa.reload_game.assert_not_called()
 
     def test_invalid_dictionary_and_scan_quantities_do_not_open_bag(self):
         for items, scan in (({}, False), (["A.png"], False), ({"A.png": -1}, False),
@@ -165,11 +178,11 @@ class BagDictionaryTests(unittest.TestCase):
         self.faa.action_bottom_menu.assert_not_called()
 
     def test_new_item_in_an_earlier_empty_cell_is_used_in_the_next_round(self):
-        result, submitted = self.execute({"A.png": 1, "B.png": 1}, stock={"A.png": 0, "B.png": 1},
+        result, submitted = self.execute({"A.png": 999, "B.png": 999}, stock={"A.png": 0, "B.png": 1},
                                          rewards={"B.png": {"A.png": 1}})
         self.assertEqual(result, {"A.png": 1, "B.png": 1})
         self.assertEqual(submitted, ["B.png", "A.png"])
-        self.assertEqual(self.events, ["sort", "scan", "B.png", "sort", "scan", "A.png"])
+        self.assertEqual(self.events, ["sort", "scan", "B.png", "sort", "scan", "A.png", "sort", "scan"])
 
     def test_generated_item_cycles_stop_after_three_rounds(self):
         result, submitted = self.execute(
@@ -189,49 +202,52 @@ class BagDictionaryTests(unittest.TestCase):
                 self.dialog.emit.assert_not_called()
 
     def test_unchanged_last_item_without_reward_stops_after_one_attempt(self):
-        result, submitted = self.execute({"A.png": 999}, stock={"A.png": 1}, outcomes=[False],
+        result, submitted = self.execute({"A.png": 999}, stock={"A.png": 1}, outcomes=[False, False],
                                          cleanup_error=RuntimeError("奖励窗关闭失败"))
-        self.assertEqual((result, submitted), ({"A.png": 0}, ["A.png"]))
-        self.assertEqual(self.events, ["sort", "scan", "A.png"])
-        self.assertEqual(self.finish.mock_calls, [
-            call.reward(self.faa, None),
-            call.backpack(mode="普通红叉", raw_range=[896, 39, 938, 82]),
-            call.log.emit(text="[1P] 使用消耗品出现错误，背包满了。", color_level=3),
-            call.dialog(title="[1P] 物品使用已停止", text="使用消耗品出现错误，背包满了。"),
-        ])
+        self.assertEqual((result, submitted), ({"A.png": 0}, ["A.png"] * 2))
+        self.assertEqual(self.events, ["sort", "scan", "A.png"] * 2)
+        self.faa.reload_game.assert_called_once()
+        self.faa.action_exit.assert_called_once_with(mode="普通红叉", raw_range=[896, 39, 938, 82])
 
     def test_rounds_do_not_reset_item_allowances(self):
         result, submitted = self.execute({"A.png": 1, "B.png": 2}, stock={"A.png": 1, "B.png": 1},
                                          rewards={"B.png": {"A.png": 2}})
-        self.assertEqual((result, submitted), ({"A.png": 1, "B.png": 1}, ["A.png", "B.png"]))
-        self.assertEqual(self.scans.call_count, 2)
+        self.assertEqual((result, submitted), ({"A.png": 1, "B.png": 0}, ["A.png"]))
+        self.assertEqual(self.scans.call_count, 3)
 
     def test_scan_only_is_one_round(self):
         self.execute({"A.png": 0}, stock={"A.png": 2}, scan_only=True)
         self.assertEqual(self.events, ["sort", "scan"])
 
     def test_later_stacks_of_the_same_item_remain_in_the_plan(self):
-        first = BagItem("A.png", 1, False)
-        second = BagItem("A.png", 4, False)
+        first = BagItem("A.png", 1, True)
+        second = BagItem("A.png", 4, True)
         rows = (_BagRow(88, (first,), b"first"), _BagRow(137, (second,), b"second"))
         pages = SimpleNamespace(check=Mock(), scan=Mock(return_value=rows), offset=0, first_phase=88,
                                 verify=Mock(), iterate=lambda _scan: iter((_BagPage(88, 108, 413, rows),)))
         amounts = {(490, 112): 1, (490, 161): 4}
         consumed = []
 
-        def use(session, name, point):
+        def use(faa, names, point, **kwargs):
             amounts[point] -= 1
-            session.used[name] += 1
             consumed.append(point)
-            return amounts[point]
+            return "single" if point == (490, 112) else "multiple"
 
-        with patch("function.scattered.bag_operations._BagPages", return_value=pages), \
-                patch("function.scattered.bag_operations._BagUseSession.use", use), \
+        pages.scan.side_effect = [rows, ()]
+        aliases = dict.fromkeys(self.templates, self.templates["A.png"])
+        with patch.dict(g_resources.RESOURCE_CP, {"背包_装备_需使用的": aliases}), \
+                patch.dict(g_resources.RESOURCE_P["item"], aliases), \
+                patch("function.scattered.bag_operations._BagTemplates", wraps=_BagTemplates) as templates, \
+                patch("function.scattered.bag_operations._BagPages", return_value=pages), \
+                patch("function.scattered.bag_operations._use_selected_bag_consumable", use), \
+                patch("function.scattered.bag_operations._wait_bag_count",
+                      side_effect=lambda faa, point, *args, **kwargs: amounts[point]), \
                 patch("function.scattered.bag_operations.BagConsumableOutcomes"), \
                 patch("function.scattered.bag_operations.sort_equipment_inventory"), virtual_clock():
-            result = use_bag_consumables(self.faa, {"A.png": 3})
-        self.assertEqual(result, {"A.png": 3})
-        self.assertEqual(consumed, [(490, 112), (490, 161), (490, 161)])
+            result = use_bag_consumables(self.faa)
+        self.assertEqual(result, {"A.png": 5, "B.png": 0, "C.png": 0})
+        self.assertEqual(list(templates.call_args.args[0]), ["A.png"])
+        self.assertEqual(consumed, [(490, 112)] + [(490, 161)] * 4)
 
 
 class BagRewardCloseTests(unittest.TestCase):

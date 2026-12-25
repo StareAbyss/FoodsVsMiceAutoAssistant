@@ -59,14 +59,17 @@ class ResizeGameWindowsTest(unittest.TestCase):
     def test_manual_resize_passes_selected_platform(self):
         from function.core import qmw_3_service
 
-        settings = {
-            "base_settings": {"game_name": "游戏", "name_1p": "1P", "name_2p": "2P"},
-            "login_settings": {"platform": "QQ空间"},
-        }
+        window = SimpleNamespace(
+            current_window_settings=Mock(return_value={
+                "game_name": "游戏",
+                "name_1p": "1P",
+                "name_2p": "2P",
+                "player_mode": "双人模式",
+            }),
+            LoginPlatformCombo=Mock(**{"currentText.return_value": "QQ空间"}),
+        )
         with patch.object(qmw_3_service, "batch_resize_window") as resize:
-            qmw_3_service.QMainWindowService.click_btn_batch_resize_window(
-                SimpleNamespace(opt=settings)
-            )
+            qmw_3_service.QMainWindowService.click_btn_batch_resize_window(window)
         resize.assert_called_once_with(
             game_name="游戏", name_1p="1P", name_2p="2P", platform="QQ空间"
         )

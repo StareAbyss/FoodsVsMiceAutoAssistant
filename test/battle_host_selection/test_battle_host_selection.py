@@ -1,11 +1,15 @@
 """验证关卡房主规则在建房、邀请、方案、重试和退出中的一致性。"""
 
+import json
 from types import MethodType, SimpleNamespace
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, call, mock_open, patch
 
 from function.core import todo
 from function.core.faa import faa_action_interface_jump as stage_jump
+from function.core.faa import faa_core
+from function.core.faa.faa_core import FAABase
+from function.core.faa.tweak_plan import get_tweak_plan_random_interval
 
 
 class BattleHostSelectionTest(unittest.TestCase):
@@ -28,6 +32,7 @@ class BattleHostSelectionTest(unittest.TestCase):
             self.enterContext(patch.object(module, "T_ACTION_QUEUE_TIMER", self.queue))
             self.enterContext(patch.object(module, "loop_match_p_in_w", self.matcher))
         self.enterContext(patch.object(todo, "SIGNAL", self.signal))
+        self.enterContext(patch.object(faa_core, "SIGNAL", self.signal))
         self.enterContext(patch.object(todo, "CUS_LOGGER", Mock()))
         self.enterContext(patch.object(todo.time, "sleep"))
         self.enterContext(patch.object(todo.g_resources, "RESOURCE_B", {"p1": {}, "p2": {}}))
@@ -44,7 +49,7 @@ class BattleHostSelectionTest(unittest.TestCase):
         players = {}
         for pid in (1, 2):
             faa = SimpleNamespace(
-                channel=f"{pid}P", handle=pid, handle_360=pid + 10, random_seed=0, is_used_key=False,
+                player=pid, channel=f"{pid}P", handle=pid, handle_360=pid + 10, random_seed=0, is_used_key=False,
                 action_goto_stage=Mock(), action_goto_map=Mock(),
                 action_change_activity_list=Mock(), action_exit=Mock(), set_battle_plan=Mock(),
                 check_stage_id_is_true=Mock(return_value=True),
@@ -204,6 +209,126 @@ class BattleHostSelectionTest(unittest.TestCase):
                     self.assertEqual(order, original)
                     self.assertFalse(any("多人常规关卡" in entry.kwargs["text"]
                                          for entry in self.signal.PRINT_TO_UI.emit.call_args_list))
+
+    def test_world_boss_offseason_skips_all_rounds_without_reloading(self):
+        """已在展示页、刚进入和加载较慢时，都应关闭首页并跳过剩余次数。"""
+        templates = {
+            "offseason_view.png": "view",
+            "sweep": {"close_home.png": "close"},
+            "WB-1.png": "boss",
+            "WB-1-1.png": "buff",
+        }
+        self.enterContext(patch.dict(stage_jump.RESOURCE_P, {"world_boss": templates}))
+        self.matcher.side_effect = lambda **options: options["template"] == "close"
+        for misses in (0, 1, 2):
+            with self.subTest(misses=misses):
+                task = self.make_task()
+                faa = task.faa_dict[1]
+                faa.action_top_menu = Mock()
+                faa.action_goto_stage = MethodType(stage_jump.FAAActionInterfaceJump.action_goto_stage, faa)
+                self.queue.reset_mock()
+                self.matcher.reset_mock()
+                self.signal.PRINT_TO_UI.emit.reset_mock()
+                with patch.object(stage_jump, "match_p_in_w", side_effect=[(1, None)] * misses + [(2, [10, 10])]):
+                    self.assertIsNone(self.run_battle(task, stage_id="WB-0-0", player=[1], max_times=5))
+
+                self.assertEqual(self.matcher.call_args.kwargs["template"], "close")
+                self.assertTrue(self.matcher.call_args.kwargs["click"])
+                self.assertNotIn(call(handle=1, x=770, y=560), self.queue.add_click_to_queue.call_args_list)
+                faa.set_battle_plan.assert_not_called()
+                task.battle.assert_not_called()
+                task.batch_reload_game.assert_not_called()
+                messages = [entry.kwargs["text"] for entry in self.signal.PRINT_TO_UI.emit.call_args_list]
+                self.assertTrue(any("休赛季" in text for text in messages))
+                self.assertFalse(any("5次 完成" in text for text in messages))
+
+    def test_world_boss_sweep_skips_offseason_for_each_player(self):
+        """1P 已在展示页，2P 从菜单进入后才加载出「查看」，两者都只关闭首页。"""
+        templates = {
+            "offseason_view.png": "view",
+            "sweep": {"title.png": "title", "open.png": "open", "close_home.png": "close"},
+        }
+        self.enterContext(patch.dict(stage_jump.RESOURCE_P, {"world_boss": templates}))
+        self.matcher.side_effect = lambda **options: options["template"] == "close"
+        task = self.make_task()
+        task.model_start_print = Mock()
+        task.model_end_print = Mock()
+        task.check_player = Mock(return_value=[1, 2])
+        for faa in task.faa_dict.values():
+            faa.action_top_menu = Mock(return_value=True)
+            faa.action_world_boss_sweep = MethodType(stage_jump.FAAActionInterfaceJump.action_world_boss_sweep, faa)
+
+        found = (2, [10, 10])
+        missing = (1, None)
+        with patch.object(stage_jump, "match_p_in_w", side_effect=[found, missing, missing, found]):
+            todo.ThreadTodo.batch_world_boss_sweep(task, player=[1, 2])
+
+        task.faa_dict[1].action_top_menu.assert_not_called()
+        task.faa_dict[2].action_top_menu.assert_called_once_with(mode="巅峰对决")
+        close_handles = [
+            entry.kwargs["source_handle"] for entry in self.matcher.call_args_list
+            if entry.kwargs["click"] and entry.kwargs["template"] == "close"
+        ]
+        self.assertEqual(close_handles, [1, 2])
+        self.assertEqual(self.signal.PRINT_TO_UI.emit.call_args_list, [
+            call(text=f"[巅峰对决扫荡] [{pid}P] 当前为休赛季，跳过本次扫荡") for pid in (1, 2)
+        ])
+        task.model_end_print.assert_called_once_with(text="巅峰对决扫荡")
+
+    def test_world_boss_adds_delay_to_selected_tweak_settings(self):
+        """继承和独立模式都能补上放卡间隔，并保留原微调方案的录制设置。"""
+        selected_plan = {"meta_data": {"recording": {"active": True, "player": 2}}}
+        todo.g_resources.RESOURCE_T[self.tweak] = selected_plan
+        stage_plans = {
+            "global": {"skip": False, "deck": 1, "battle_plan": ["p1", "p2"]},
+            "WB-1-1": {"skip": False, "deck": 3, "battle_plan": ["p1", "p2"], "tweak_plan": self.tweak},
+        }
+        self.enterContext(patch.object(todo, "open", mock_open(read_data=json.dumps(stage_plans)), create=True))
+
+        for inherit in (False, True):
+            with self.subTest(inherit=inherit):
+                self.signal.PRINT_TO_UI.emit.reset_mock()
+                task = self.make_task()
+                faa = task.faa_dict[2]
+                faa.action_goto_stage.side_effect = lambda **_: faa.stage_info.update(b_id="WB-1-1")
+                faa.set_battle_plan.side_effect = MethodType(FAABase.set_battle_plan, faa)
+                self.assertIsNone(self.run_battle(
+                    task, stage_id="WB-0-0", player=[2],
+                    global_plan_active=inherit, battle_plan_tweak=self.tweak,
+                ))
+                faa.set_battle_plan.assert_called_once_with(
+                    deck=3 if inherit else 1, auto_carry_card=False,
+                    battle_plan_uuid="p2", battle_plan_tweak_uuid=self.tweak,
+                )
+                self.assertEqual(get_tweak_plan_random_interval(faa.battle_plan_tweak), (True, [0.05, 0.25]))
+                self.assertEqual(faa.battle_plan_tweak["meta_data"]["recording"], {"active": True, "player": 2})
+                self.assertNotIn("cd_after_use_random", selected_plan["meta_data"])
+                self.assertIn(
+                    call(text="[巅峰对决] [2P] 绿玩警告. 本场自动补上放卡后随机间隔 0.05～0.25 秒"),
+                    self.signal.PRINT_TO_UI.emit.call_args_list,
+                )
+
+    def test_configured_delay_is_preserved_and_other_stages_do_not_get_a_delay(self):
+        """巅峰对决保留已有间隔，其默认间隔不会带入下一关。"""
+        selected_plan = {"meta_data": {"cd_after_use_random": {"active": True, "range": [0.15, 0.30]}}}
+        todo.g_resources.RESOURCE_T[self.tweak] = selected_plan
+        faa = SimpleNamespace(player=1, stage_info={"b_id": "WB-1-1"})
+        FAABase.set_battle_plan(faa, 1, False, "p1", self.tweak)
+        self.assertIs(faa.battle_plan_tweak, selected_plan)
+        self.signal.PRINT_TO_UI.emit.assert_not_called()
+
+        selected_plan["meta_data"]["cd_after_use_random"]["range"] = [0, 0]
+        FAABase.set_battle_plan(faa, 1, False, "p1", self.tweak)
+        self.assertEqual(get_tweak_plan_random_interval(faa.battle_plan_tweak), (True, [0.05, 0.25]))
+        self.signal.PRINT_TO_UI.emit.assert_called_once_with(
+            text="[巅峰对决] [1P] 绿玩警告. 本场自动补上放卡后随机间隔 0.05～0.25 秒",
+        )
+
+        self.signal.PRINT_TO_UI.emit.reset_mock()
+        faa.stage_info["b_id"] = "NO-1-7"
+        FAABase.set_battle_plan(faa, 1, False, "p1", self.tweak)
+        self.assertIs(faa.battle_plan_tweak, selected_plan)
+        self.signal.PRINT_TO_UI.emit.assert_not_called()
 
     def test_custom_room_keeps_user_host_and_skips_creation(self):
         """自建房按用户指定顺序开战，不触发自动建房邀请。"""

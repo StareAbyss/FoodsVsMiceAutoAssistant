@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from function.core.settings_migration import (
     DEFAULT_UUIDS,
@@ -36,6 +37,7 @@ class SettingsMigrationTest(unittest.TestCase):
                 "背包装备 - 需使用",
                 "战斗方案",
                 "微调方案",
+                "强卡方案",
                 "自定义任务序列",
                 "公会管理器数据",
                 "战斗方案 - 未激活",
@@ -53,10 +55,29 @@ class SettingsMigrationTest(unittest.TestCase):
                 "方案与任务",
                 "方案与任务",
                 "方案与任务",
+                "方案与任务",
                 "其他用户数据",
                 "其他用户数据",
             ],
         )
+
+    def test_enhancer_uses_legacy_only_if_new_library_absent(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source, target = Path(temp_dir) / "old", Path(temp_dir) / "new"
+            old = source / "logs/card_enhancer/plans"
+            active, destination = source / "card_enhancer_plan", target / "card_enhancer_plan"
+            plan = {"meta_data": {"uuid": "c6ef0a95-f30b-49d0-9b5e-b151bdda17b2"}}
+            write_json(old / "旧方案.json", plan)
+            write_json(old / "!默认.json", {"meta_data": {"uuid": "00000000-0000-0000-0000-000000000000"}})
+            for location in [old, active]:
+                with self.subTest(location=location):
+                    if location == active:
+                        write_json(active / "改名后.json", plan)
+                    item = next(i for i in build_migration_plan(source, target) if i["name"] == "强卡方案")
+                    self.assertEqual((item["path_from"], item["path_to"]), (location, destination))
+                    migrate_one(item)
+                    self.assertEqual(read_json(destination / "旧方案.json"), plan)
+                    self.assertEqual(len(list(destination.glob("*.json"))), 1)
 
     def test_core_settings_migrates_login_credentials_together(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -76,6 +97,47 @@ class SettingsMigrationTest(unittest.TestCase):
                 {"encrypted": True},
             )
             self.assertEqual(len(config["detail"]["companion_files"]), 1)
+
+    def test_core_copy_is_reported_even_if_companion_copy_fails(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "source"
+            target = root / "target"
+            source_credentials = source / "config" / "login_credentials.json"
+            target_settings = target / "config" / "settings.json"
+            write_json(source / "config" / "settings.json", {"source": True})
+            write_json(source_credentials, {"encrypted": True})
+            write_json(target_settings, {"source": False})
+            config = build_migration_plan(source, target)[0]
+            source_credentials.unlink()
+
+            copied = Mock()
+            with self.assertRaises(FileNotFoundError):
+                migrate_one(config, on_file_copied=copied)
+
+            copied.assert_called_once_with(target_settings)
+            self.assertEqual(read_json(target_settings), {"source": True})
+
+    def test_interrupted_core_copy_preserves_previous_settings(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "source" / "settings.json"
+            target = root / "target" / "settings.json"
+            write_json(source, {"source": True})
+            write_json(target, {"source": False})
+
+            def partial_copy(_source, destination):
+                destination.write_text("{", encoding="utf-8")
+                raise OSError("复制中断")
+
+            copied = Mock()
+            config = {"type": "file", "path_from": source, "path_to": target}
+            with patch("function.core.settings_migration.shutil.copy2", side_effect=partial_copy):
+                with self.assertRaises(OSError):
+                    migrate_one(config, on_file_copied=copied)
+
+            copied.assert_not_called()
+            self.assertEqual(read_json(target), {"source": False})
 
     def test_uuid_json_folder_keeps_target_same_uuid_and_renames_same_name(self):
         with tempfile.TemporaryDirectory() as temp_dir:

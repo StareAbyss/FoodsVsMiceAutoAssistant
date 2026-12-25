@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+
+	<fusionRate>
+		<item name="初级融合剂" id="0x12bf0010" rate_basic="1" rate_deep="1" rate_soul="1" bind="1"/>
+		<item name="初级融合剂" id="0x12bf0020" rate_basic="1" rate_deep="1" rate_soul="1" bind="2"/>
+		
+		<item name="深度融合剂" id="0x12bf0110" rate_basic="1" rate_deep="1" rate_soul="1" bind="1"/>
+		<item name="深度融合剂" id="0x12bf0120" rate_basic="1" rate_deep="1" rate_soul="1" bind="2"/>
+		
+		<item name="灵魂融合剂" id="0x12bf0210" rate_basic="1" rate_deep="1" rate_soul="1" bind="1"/>
+		<item name="灵魂融合剂" id="0x12bf0220" rate_basic="1" rate_deep="1" rate_soul="1" bind="2"/>
+		
+	</fusionRate>
+
+
+	<fusionBaseConfig>
+		<item type="13" name="初级融合" insurance_cost="0" gold_cost="150000"/>
+		<item type="14" name="深度融合" insurance_cost="0" gold_cost="320000"/>
+		<item type="15" name="灵魂融合"  insurance_cost="0" gold_cost="560000"/>
+	</fusionBaseConfig>
+
+
+	<fusion>
+		<fusion_tab type="13" name="初级融合" minStar="5">
+			<!-- 美食融合 -->
+			<element recipe_id="0x12b00010" recipe_type="1" recipe_name="德芙面包初级融合菜谱[燃烧]" main_id="0x1113008f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700000" name="火炉菠萝面包" desc="[火苗能量]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1111001f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00040" recipe_type="1" recipe_name="天椒怪味鱿鱼初级融合菜谱[攻击]" main_id="0x1112076f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700010" name="火影怪味鱿鱼" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113005f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00070" recipe_type="1" recipe_name="强袭煮蛋器初级融合菜谱[攻击]" main_id="0x111300af" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700020" name="雪芭煮蛋器" desc="[定身效果]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113018f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00100" recipe_type="1" recipe_name="焦香烤栗子初级融合菜谱[攻击]" main_id="0x1112228f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700040" name="酱香锅烤栗子" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113025f" main_level="-1"/>
+				</cost>
+			</element>			
+			<element recipe_id="0x12b00130" recipe_type="1" recipe_name="骨瓷咖啡杯初级融合菜谱[复制]" main_id="0x1113003f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700050" name="机枪咖啡杯" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1193001f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00160" recipe_type="1" recipe_name="皇家耗油双菇初级融合菜谱[进化]" main_id="0x1112069f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700060" name="热狗耗油双菇" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113014f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00190" recipe_type="1" recipe_name="终结者酒架初级融合菜谱[穿透]" main_id="0x111300bf" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700070" name="子母三线酒架" desc="[燃烧伤害]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112002f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b001c0" recipe_type="1" recipe_name="岩烧烤盘初级融合菜谱[冰冻]" main_id="0x1119014f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700080" name="刺梨烧烤盘" desc="[伤害加成]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112094f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b001f0" recipe_type="1" recipe_name="魔导士软糖初级融合菜谱[克隆]" main_id="0x1137007f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700090" name="葡萄味软糖" desc="[泡泡时间]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112043f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00220" recipe_type="1" recipe_name="死神大炮初级融合菜谱[移植]" main_id="0x1193003f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700110" name="脆心死神大炮" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113001f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00250" recipe_type="1" recipe_name="芥末海星刺身初级融合菜谱[追踪]" main_id="0x1113020f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700120" name="仙人球海星刺身" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x111304ef" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00280" recipe_type="1" recipe_name="原子咖啡壶初级融合菜谱[扩散]" main_id="0x1193106f" main_level="-1" main_grade="0" agent_count="5">
+				<obtain id="0x11700130" name="红温旋转咖啡壶" desc="[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113107f" main_level="-1"/>
+				</cost>
+			</element>
+		</fusion_tab>
+		
+		<fusion_tab type="14" name="深度融合" minStar="5">
+			<!-- 美食融合 -->
+			<element recipe_id="0x12b00020" recipe_type="1" recipe_name="德芙面包深度融合菜谱[燃烧]" main_id="0x11700000" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170000e" name="火龙果菠萝包" desc="[火苗能量]&amp;[火焰伤害]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113022f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00050" recipe_type="1" recipe_name="天椒怪味鱿鱼深度融合菜谱[攻击]" main_id="0x11700010" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170001e" name="合金怪味鱿鱼" desc="[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113006f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00080" recipe_type="1" recipe_name="强袭煮蛋器深度融合菜谱[攻击]" main_id="0x11700020" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170002e" name="臭豆腐煮蛋器" desc="[定身效果]&amp;[毒气伤害]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113013f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00110" recipe_type="1" recipe_name="焦香烤栗子深度融合菜谱[攻击]" main_id="0x11700040" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170004e" name="可乐香烤栗子" desc="[攻击力]&amp;[爆炸效果]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112003f" main_level="-1"/>
+				</cost>
+			</element>			
+			<element recipe_id="0x12b00140" recipe_type="1" recipe_name="骨瓷咖啡杯深度融合菜谱[复制]" main_id="0x11700050" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170005e" name="喷壶咖啡杯" desc="[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113107f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00170" recipe_type="1" recipe_name="皇家耗油双菇深度融合菜谱[进化]" main_id="0x11700060" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170006e" name="喷壶耗油双菇" desc="[攻击力]&amp;[对地攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113107f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b001a0" recipe_type="1" recipe_name="终结者酒架深度融合菜谱[穿透]" main_id="0x11700070" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170007e" name="仙人掌花酒架" desc="[燃烧伤害]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x111304ef" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b001d0" recipe_type="1" recipe_name="岩烧烤盘深度融合菜谱[冰冻]" main_id="0x11700080" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170008e" name="冰榴莲烤盘" desc="[伤害加成]&amp;[寒冰威力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113021f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00200" recipe_type="1" recipe_name="魔导士软糖深度融合菜谱[克隆]" main_id="0x11700090" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170009e" name="彩虹棉花软糖" desc="[泡泡时间]&amp;[承载体力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1137002f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00230" recipe_type="1" recipe_name="死神大炮深度融合菜谱[移植]" main_id="0x11700110" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170011e" name="霸王死神大炮" desc="[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113023f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00260" recipe_type="1" recipe_name="芥末海星刺身深度融合菜谱[追踪]" main_id="0x11700120" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170012e" name="奶油海星刺身" desc="[攻击力]&amp;[溅射伤害]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113109f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00290" recipe_type="1" recipe_name="原子咖啡壶深度融合菜谱[扩散]" main_id="0x11700130" main_level="-1" main_grade="9" agent_count="5">
+				<obtain id="0x1170013e" name="果味旋转咖啡壶" desc="[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112274f" main_level="-1"/>
+				</cost>
+			</element>
+		</fusion_tab>	
+		
+		<fusion_tab type="15" name="灵魂融合" minStar="5">
+			<!-- 美食融合 -->
+			<element recipe_id="0x12b00030" recipe_type="1" recipe_name="德芙面包灵魂融合菜谱[燃烧]" main_id="0x1170000e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170000f" name="机枪菠萝面包" desc="[火苗生产速度]&amp;[火苗能量]&amp;[子弹伤害]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1193001f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00060" recipe_type="1" recipe_name="天椒怪味鱿鱼灵魂融合菜谱[攻击]" main_id="0x1170001e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170001f" name="松香怪味鱿鱼" desc="[攻击力]&amp;[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112095f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00090" recipe_type="1" recipe_name="强袭煮蛋器灵魂融合菜谱[攻击]" main_id="0x1170002e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170002f" name="终结者煮蛋器" desc="[定身效果]&amp;[毒气伤害]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x111300bf" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00120" recipe_type="1" recipe_name="焦香烤栗子灵魂融合菜谱[攻击]" main_id="0x1170004e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170004f" name="如意香烤栗子" desc="[攻击力]&amp;[爆炸效果]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112234f" main_level="-1"/>
+				</cost>
+			</element>			
+			<element recipe_id="0x12b00150" recipe_type="1" recipe_name="骨瓷咖啡杯灵魂融合菜谱[复制]" main_id="0x1170005e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170005f" name="三叠咖啡杯" desc="[攻击力]&amp;[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113003f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00180" recipe_type="1" recipe_name="皇家耗油双菇灵魂融合菜谱[进化]" main_id="0x1170006e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170006f" name="糖葫芦耗油双菇" desc="[攻击力]&amp;[对地攻击力]&amp;[对空攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1113028f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b001b0" recipe_type="1" recipe_name="终结者酒架灵魂融合菜谱[穿透]" main_id="0x1170007e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170007f" name="烤灯笼鱼酒架" desc="[燃烧伤害]&amp;[攻击力]&amp;[穿透数量]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112046f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b001e0" recipe_type="1" recipe_name="岩烧烤盘灵魂融合菜谱[冰冻]" main_id="0x1170008e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170008f" name="缤纷杂果冰盘" desc="[伤害加成]&amp;[寒冰威力]&amp;[伤害加成]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112102f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00210" recipe_type="1" recipe_name="魔导士软糖灵魂融合菜谱[克隆]" main_id="0x1170009e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170009f" name="无敌猫猫软糖" desc="[泡泡时间]&amp;[承载体力]&amp;[承载体力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1137005f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00240" recipe_type="1" recipe_name="死神大炮灵魂融合菜谱[移植]" main_id="0x1170011e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170011f" name="乾坤死神大炮" desc="[攻击力]&amp;[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x111300ff" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b00270" recipe_type="1" recipe_name="芥末海星刺身灵魂融合菜谱[追踪]" main_id="0x1170012e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170012f" name="王冠海星刺身" desc="[攻击力]&amp;[溅射伤害]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x1112275f" main_level="-1"/>
+				</cost>
+			</element>
+			<element recipe_id="0x12b002a0" recipe_type="1" recipe_name="原子咖啡壶灵魂融合菜谱[扩散]" main_id="0x1170013e" main_level="-1" main_grade="12" agent_count="5">
+				<obtain id="0x1170013f" name="觉醒旋转咖啡壶" desc="[攻击力]&amp;[攻击力]&amp;[攻击力]" GoldType = "0"/>
+				<cost>
+					<item item_id="0x113e003f" main_level="-1"/>
+				</cost>
+			</element>
+		</fusion_tab>
+	</fusion>
+	
+	<gradeRuleConfig>
+
+		<level_up level="1" foodSpirit_id="0x12be0010" success_rate="100.0" fail_drop="0" count="5" clover="1" insurance="0" gold="535"/>
+		<level_up level="2" foodSpirit_id="0x12be0010" success_rate="88.0" fail_drop="0" count="10" clover="1" insurance="0" gold="535"/>
+		<level_up level="3" foodSpirit_id="0x12be0010" success_rate="79.2" fail_drop="0" count="15" clover="1" insurance="0" gold="852"/>
+		<level_up level="4" foodSpirit_id="0x12be0010" success_rate="55.0" fail_drop="0" count="25" clover="1" insurance="0" gold="852"/>
+		<level_up level="5" foodSpirit_id="0x12be0010" success_rate="40.3" fail_drop="0" count="35" clover="1" insurance="0" gold="1277"/>
+		<level_up level="6" foodSpirit_id="0x12be0010" success_rate="33.0" fail_drop="1" count="55" clover="1" insurance="100" gold="1277"/>
+		<level_up level="7" foodSpirit_id="0x12be0010" success_rate="26.4" fail_drop="1" count="75" clover="1" insurance="150" gold="1939"/>
+		<level_up level="8" foodSpirit_id="0x12be0010" success_rate="21.2" fail_drop="1" count="100" clover="1" insurance="200" gold="2568"/>
+		<level_up level="9" foodSpirit_id="0x12be0110" success_rate="13.2" fail_drop="1" count="130" clover="1" insurance="300" gold="3372"/>
+		<level_up level="10" foodSpirit_id="0x12be0110" success_rate="5.0" fail_drop="1" count="160" clover="1" insurance="500" gold="4518"/>
+		<level_up level="11" foodSpirit_id="0x12be0110" success_rate="4.6" fail_drop="1" count="200" clover="1" insurance="700" gold="6755"/>
+		<level_up level="12" foodSpirit_id="0x12be0110" success_rate="4.3" fail_drop="1" count="245" clover="1" insurance="1000" gold="9632"/>
+		<level_up level="13" foodSpirit_id="0x12be0210" success_rate="3.98" fail_drop="1" count="300" clover="1" insurance="2500" gold="14200"/>
+		<level_up level="14" foodSpirit_id="0x12be0210" success_rate="3.67" fail_drop="1" count="355" clover="1" insurance="3500" gold="22765"/>
+		<level_up level="15" foodSpirit_id="0x12be0210" success_rate="3.36" fail_drop="1" count="430" clover="1" insurance="5000" gold="39477"/>
+	</gradeRuleConfig>
+
+</root>
