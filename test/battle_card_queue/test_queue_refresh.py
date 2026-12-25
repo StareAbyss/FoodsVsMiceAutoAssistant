@@ -47,7 +47,8 @@ class BattleQueueRefreshTest(unittest.TestCase):
             handle_360=player + 10,
             check_end=Mock(return_value=False),
             use_key=Mock(return_value=False),
-            check_wave=Mock(return_value=False),
+            wave=0,
+            match_wave=Mock(return_value=0),
             update_fire_elemental_1000=Mock(),
             use_gem_skill=Mock(),
             auto_pickup=Mock(),
@@ -100,6 +101,17 @@ class BattleQueueRefreshTest(unittest.TestCase):
                 for _ in range(3):
                     timer.check()
                 self.assertEqual(card_queue.init_card_queue.call_count, 3)
+
+    def test_either_player_detects_new_wave_without_applying_it(self):
+        for player in (1, 2):
+            with self.subTest(player=player):
+                timer, card_queue = self.make_timer(player)
+                timer.faa.is_main = player == 1
+                timer.faa.match_wave.return_value = 4
+                timer.check()
+                timer.signal_change_card_plan.emit.assert_called_once_with(4, timer)
+                self.assertEqual(timer.faa.wave, 0)
+                card_queue.init_card_queue.assert_not_called()
 
     def test_disabled_auto_battle_does_not_populate_queue(self):
         timer, card_queue = self.make_timer(2)

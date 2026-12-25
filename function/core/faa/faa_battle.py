@@ -240,10 +240,10 @@ class FAABattle:
 
         return True if result else False
 
-    def check_wave(self: "FAA", img=None) -> bool:
-        """识图检测目前的波次"""
+    def check_wave(self: "FAA", img=None, new_wave=None, probe=False) -> bool:
+        """检测或应用波次变化；probe 仅判断是否需要变阵，不更新状态。"""
 
-        new_wave = self.match_wave(img=img)
+        new_wave = self.match_wave(img=img) if new_wave is None else new_wave
 
         # 如果检测失败，使用当前波次
         if not new_wave:
@@ -258,6 +258,9 @@ class FAABattle:
             e["trigger"]["wave_id"] for e in self.battle_plan["events"]
             if e["action"]["type"] == "loop_use_cards"
         ]
+
+        if probe:
+            return new_wave in wave_ids
 
         if new_wave not in wave_ids:
             CUS_LOGGER.debug(f"[{self.player}P] 当前波次:{new_wave}, 已检测到转变, 但该波次无变阵方案")

@@ -6,7 +6,7 @@ import random
 import time
 import traceback
 from ctypes import windll
-from threading import Timer, Thread
+from threading import Lock, Timer, Thread
 from typing import Union, TYPE_CHECKING
 
 import cv2
@@ -119,7 +119,7 @@ def is_obstacle_card(card_name):
 
 class CardManager(QThread):
     # 注册信号
-    signal_change_card_plan = pyqtSignal()
+    signal_change_card_plan = pyqtSignal(int, object)
     signal_used_key = pyqtSignal()
     signal_stop = pyqtSignal()
 
@@ -173,6 +173,8 @@ class CardManager(QThread):
         """
 
         self.running = False
+        self._battle_stopped = False
+        self._wave_lock = Lock()  # 波次生效与定时事件注册互斥
         self.card_list_dict = {}
         self.card_list_unique = {}
         self.special_card_list = {}
@@ -223,7 +225,11 @@ class CardManager(QThread):
 
         CUS_LOGGER.info("[战斗执行器] [CardManager] stop 开始")
 
-        self.stop_sub_threads()  # 停止子线程
+        with self._wave_lock:
+            if self._battle_stopped:
+                return
+            self._battle_stopped = True
+            self.stop_sub_threads()  # 停止子线程
         self.faa_dict.clear()  # 清空faa字典
 
         for timer in self.insert_action_sub_timers:
@@ -475,7 +481,7 @@ class CardManager(QThread):
     def start_sub_threads(self):
 
         # 防抖
-        if self.running:
+        if self.running or self._battle_stopped:
             return
         self.running = True
 
@@ -527,20 +533,36 @@ class CardManager(QThread):
 
         CUS_LOGGER.info("[战斗执行器] CardManager - stop_use_card - 结束")
 
-    def change_card_plan(self):
-        """如果战斗方案发生了变更"""
+    def change_card_plan(self, new_wave, source):
+        """由管理器统一确认波次，必要时重建双方放卡队列。"""
 
-        self.start_time = time.time()
+        with self._wave_lock:
+            # 已结束或已替换的检测线程可能仍有排队信号。
+            if self._battle_stopped or not self.running or source not in self.thread_dict.values():
+                return
+            faas = [self.faa_dict[pid] for pid in self.pid_list]
+            if new_wave <= max(faa.wave for faa in faas):  # 同波或旧波信号
+                return
+            if not any(faa.check_wave(new_wave=new_wave, probe=True) for faa in faas):
+                # 无变阵时只同步波次，不重建线程或重置计时。
+                for faa in faas:
+                    faa.check_wave(new_wave=new_wave)
+                return
 
-        # 注意线程同步问题. 需要确保两个FAA都已经完成了波次检测, 并完成了对应的方案切换后, 再进行重载.
-        if self.is_group:
-            for i in range(50):
-                if self.faa_dict[1].wave != self.faa_dict[2].wave:
-                    time.sleep(0.1)
+            self.start_time = time.time()
+            # 旧定时线程先退出，不能看到新波次并重复注册该波次事件。
+            self.stop_sub_threads()
 
-        self.stop_sub_threads()
-        self.init_from_battle_plan()
-        self.start_sub_threads()
+        # 铲卡会获取各自的战斗锁，不在定时注册锁内执行。
+        for faa in faas:
+            if self._battle_stopped:
+                return
+            faa.check_wave(new_wave=new_wave)
+
+        with self._wave_lock:
+            if not self._battle_stopped:
+                self.init_from_battle_plan()
+                self.start_sub_threads()
 
     def set_is_used_key_true(self):
         """
@@ -787,6 +809,8 @@ class ThreadCheckTimer(QThread):
         self.thread_dict = thread_dict  # 线程列表，以便动态修改参数
 
     def run(self):
+        if self.stopped or self.faa is None:
+            return
         self.timer = Timer(interval=self.check_interval, function=self.callback_timer)
         self.running = True
         self.timer.start()
@@ -797,6 +821,7 @@ class ThreadCheckTimer(QThread):
     def stop(self):
         self.faa.print_info(text=f"[战斗执行器] ThreadCheckTimer - stop - 已激活, 将关闭战斗中检测线程")
 
+        self.stopped = True
         self.running = False
         if self.timer:
             self.timer.cancel()
@@ -817,10 +842,12 @@ class ThreadCheckTimer(QThread):
         回调不断重复
         """
 
+        if not self.running:
+            return
         try:
             self.check()
         except Exception as e:
-            self.faa.print_warning(
+            CUS_LOGGER.warning(
                 f"[战斗执行器] ThreadCheckTimer - callback_timer - 在运行中遭遇错误"
                 f"可能是Timer线程所需参数已被释放. 后有Timer进入执行状态. 这是正常情况. 错误信息: {e}"
             )
@@ -865,13 +892,11 @@ class ThreadCheckTimer(QThread):
             raw_range=[0, 0, 950, 600],
         )
 
-        # 尝试检测变阵 注意仅主号完成该操作 操作的目标是manager实例对象
-        result = self.faa.check_wave(img=game_image)
-        if result:
-            if self.faa.is_main:
-                self.running = False
-                self.signal_change_card_plan.emit()
-                return
+        # 双方均可报告识别出的波次；方案和生效波次只由管理器统一更新。
+        new_wave = self.faa.match_wave(img=game_image)
+        if new_wave is not None and new_wave > self.faa.wave:
+            self.signal_change_card_plan.emit(new_wave, self)
+            return
 
         # 每次检测都刷新卡片状态并重新装填队列，放卡后的随机等待不改变检测频率。
         self.card_queue.queue.clear()
@@ -1075,6 +1100,9 @@ class ThreadInsertUseCardTimer(QThread):
         self.timer = None
 
     def run(self):
+        if (self.manager is None or not self.manager.running
+                or self.manager.thread_dict.get(self.pid + 4) is not self):
+            return
 
         # 没有定时放卡plan，那就整个线程一开始就结束好了
         if (
@@ -1119,8 +1147,13 @@ class ThreadInsertUseCardTimer(QThread):
         self.wait()
 
     def callback_timer(self):
-
+        manager = self.manager
+        if manager is None or not self.running:
+            return
+        manager._wave_lock.acquire()
         try:
+            if not manager.running or manager.thread_dict.get(self.pid + 4) is not self:
+                return
             # 获取当前波次
             if self.wave != self.faa.wave:
                 self.wave = copy.deepcopy(self.faa.wave)
@@ -1142,6 +1175,9 @@ class ThreadInsertUseCardTimer(QThread):
                 f"可能是Timer线程调用的参数已被释放后, 有Timer进入执行状态. 这是正常情况. 错误信息: {e}\n"
                 f"详细堆栈信息:\n{error_info}"
             )
+
+        finally:
+            manager._wave_lock.release()
 
         # 回调
         if self.running:
