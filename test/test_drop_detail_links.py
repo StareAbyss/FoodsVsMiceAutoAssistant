@@ -65,15 +65,19 @@ class DropDetailLinksTest(TestCase):
         a = np.full((1800, 1200, 3), [0, 0, 255], np.uint8)
         b = np.full((40, 70, 3), [0, 255, 0], np.uint8)
         c = np.full((55, 80, 3), [255, 0, 0], np.uint8)
-        s1 = "[1P] 战利品合计掉落, 识别有效场次:12"
-        s2 = "[2P] 宝箱合计掉落, 识别有效场次:4"
+        s1 = "有效识别场次12场，总计30个物品。"
+        s2 = "有效识别场次4场，总计8个物品。"
 
         def emit():
-            signal.IMAGE_TO_UI.emit(a, summary=s1, player_id=1)
+            signal.IMAGE_TO_UI.emit(
+                {"1P 战利品": a, "1P 宝箱": b, "2P 战利品": c, "2P 宝箱": b}, summary=s1
+            )
             a[:] = 0
-            signal.IMAGE_TO_UI.emit(b, summary=s2, player_id=2)
+            signal.IMAGE_TO_UI.emit({"2P 战利品": b, "2P 宝箱": c}, summary=s2, player_id=2)
             b[:] = 0
-            signal.IMAGE_TO_UI.emit(c, summary=s1, player_id=1)
+            signal.IMAGE_TO_UI.emit(
+                {"1P 战利品": c, "1P 宝箱": c, "2P 战利品": c, "2P 宝箱": c}, summary=s1
+            )
 
         thread = threading.Thread(target=emit)
         thread.start()
@@ -92,6 +96,7 @@ class DropDetailLinksTest(TestCase):
                 fragment += 1
             block = block.next()
         self.assertEqual(len(links), 3)
+        self.assertEqual(browser.toPlainText().count("点击查看掉落详情"), 3)
         self.assertEqual(logger.info.call_args_list, [call(s1), call(s2), call(s1)])
         self.assertNotIn("<img", browser.toHtml())
         for idx, size, rgb in ((2, (80, 55), (0, 0, 255)), (0, (1200, 1800), (255, 0, 0)),
@@ -100,7 +105,16 @@ class DropDetailLinksTest(TestCase):
             drain()
             dialog = next(d for d in win.findChildren(QtWidgets.QDialog) if d.isVisible())
             scroll = dialog.findChild(QtWidgets.QScrollArea)
-            label = scroll.widget()
+            grid = scroll.widget().layout()
+            self.assertEqual(grid.count(), 4 if idx == 1 else 8)
+            if idx == 2:
+                self.assertEqual(grid.columnCount(), 2)
+            for position, pid in enumerate((2,) if idx == 1 else (1, 2)):
+                row, column = divmod(position, grid.columnCount())
+                self.assertEqual(grid.itemAtPosition(row * 4, column).widget().text(), f"{pid}P 战利品")
+                self.assertEqual(grid.itemAtPosition(row * 4 + 2, column).widget().text(), f"{pid}P 宝箱")
+                self.assertFalse(grid.itemAtPosition(row * 4 + 3, column).widget().pixmap().isNull())
+            label = grid.itemAtPosition(1, 0).widget()
             pixmap = label.pixmap()
             pixel = pixmap.toImage().pixelColor(0, 0)
             self.assertEqual((pixmap.width(), pixmap.height()), size)
