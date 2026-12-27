@@ -80,7 +80,7 @@ def recognize_binding(image, rect, origin=(0, 0)):
     return np.array_equal(region, BINDING_TEMPLATE)
 
 
-def row_signature(image, top, mode="card", columns=7):
+def row_signature(image, top, mode="card", columns=7, *, cells=None):
     """用实际参与识别的图案、星级/数量和绑定区域核对翻页重合行。
 
     Args:
@@ -88,6 +88,7 @@ def row_signature(image, top, mode="card", columns=7):
         top: 该行卡格在截图中的上边位置。
         mode: card读取卡片背包，recipe读取配方背包。
         columns: 配方边界行仅记录已识别的前缀及边界格，不读取后续材料。
+        cells: 卡片行已识别的格子；仅对确认未开放的格子使用状态标记。
 
     Returns:
         str: 七格识别区域的SHA-256摘要，不包含鼠标高亮外框。
@@ -96,6 +97,13 @@ def row_signature(image, top, mode="card", columns=7):
              ((5, 5, 41, 33), (10, 34, 44, 42), ITEM_BINDING_RECT))
     parts = []
     for column in range(columns):
+        if mode == "card":
+            # 滑到末页时未开放格可能露出固定底边的少量像素；状态不变就不是库存变化。
+            # 独立标记保留格位和开闭状态，开放格（含未知占用和空格）仍逐像素核对。
+            if cells is not None and cells[column].kind == CellKind.VOID:
+                parts.append(b"\x01")
+                continue
+            parts.append(b"\x00")
         x = 559 + column * 49
         for left, upper, right, lower in rects:
             parts.append(image[top + upper:top + lower, x + left:x + right, :3].tobytes())
@@ -435,7 +443,7 @@ class SynthesisVision:
                         raise RecognitionError("[强卡识别] [配方] 数量或绑定未知，不能返回完整配方统计")
                 cells.append(item)
             cells = tuple(cells)
-            rows.append(GridRow(top, cells, row_signature(image, top, mode)))
+            rows.append(GridRow(top, cells, row_signature(image, top, mode, cells=cells if is_card else None)))
         if not rows:
             raise RecognitionError("[强卡识别] [网格] 没有完整可读取的行")
         return GridFrame(phase, height, self.scroll_info(image, mode), tuple(rows))
