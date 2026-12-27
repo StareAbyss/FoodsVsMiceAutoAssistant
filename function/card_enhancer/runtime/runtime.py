@@ -1,5 +1,6 @@
 """可单独验证的合成屋操作模块；不包含自动选路径或循环强化策略。"""
 
+import math
 import os
 import threading
 import time
@@ -85,8 +86,10 @@ class FAAWindowTransport:
         self._check_window()
         if not 0 <= x < 950 or not 0 <= y < 590:
             raise ValueError("点击不在游戏客户区内")
-        if not T_ACTION_QUEUE_TIMER.isRunning() or T_ACTION_QUEUE_TIMER.zoom_rate != 1.0:
-            raise RecognitionError("[强卡测试] [动作队列] 未启动或缩放不是1.0，禁止点击")
+        # 识图坐标不缩放；FAA 动作队列投递鼠标消息时统一应用系统倍率。
+        zoom_rate = T_ACTION_QUEUE_TIMER.zoom_rate
+        if not T_ACTION_QUEUE_TIMER.isRunning() or zoom_rate is None or not math.isfinite(zoom_rate) or zoom_rate <= 0:
+            raise RecognitionError("[强卡测试] [动作队列] 未启动或缩放倍率无效，禁止点击")
         T_ACTION_QUEUE_TIMER.add_click_to_queue(self.faa.handle, int(x), int(y))
 
     def enter_house(self):

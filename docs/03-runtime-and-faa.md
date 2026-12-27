@@ -17,6 +17,8 @@
   `ThreadTodo`
 - `function/scattered/todo_timer_manager.py`
   定时执行管理
+- `function/card_enhancer/runtime/runtime.py`
+  强卡识图使用 950×596 游戏客户区原始像素；后台点击复用 FAA 动作队列的系统 DPI 坐标换算，不要求 Windows 缩放为 100%。独立体验版在界面线程读取同一系统倍率。
 - `function/core/faa/faa_mix.py`
   `FAA` 聚合入口
 - `function/core/faa/faa_core.py`
