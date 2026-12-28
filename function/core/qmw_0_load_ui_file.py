@@ -517,63 +517,89 @@ class QMainWindowLoadUI(QtWidgets.QMainWindow):
         QtCore.QCoreApplication.instance().exit()
 
     _startPos = None
-    _endPos = None
-    _isTracking = None
+    _isTracking = False
+    _return_animation = None
 
-    # 移动检查
+    def _keep_window_visible(self, *, animate=False):
+        """限制窗口位置；拖动结束时平滑回位，程序主动移动仍立即校正。"""
+        screen = self.screen()
+        if screen is None or self.isMaximized() or self.isFullScreen() or self.isMinimized():
+            return
+        available = screen.availableGeometry()
+        frame = self.frameGeometry()
+        # 屏幕较小、窗口无法完整容纳时，固定到左上角以保留标题栏，
+        # 不能在左右（或上下）两个越界判定间反复挪动。
+        max_x = max(available.left(), available.right() - frame.width() + 1)
+        max_y = max(available.top(), available.bottom() - frame.height() + 1)
+        target = QtCore.QPoint(
+            min(max(self.pos().x(), available.left()), max_x),
+            min(max(self.pos().y(), available.top()), max_y),
+        )
+        if target == self.pos():
+            return
+        if not animate:
+            self.move(target)
+            return
+        if self._return_animation is None:
+            self._return_animation = QPropertyAnimation(self, b"pos", self)
+            self._return_animation.setDuration(280)
+            curve = QEasingCurve(QEasingCurve.Type.OutBack)
+            curve.setOvershoot(0.9)
+            self._return_animation.setEasingCurve(curve)
+            self._return_animation.finished.connect(self._keep_window_visible)
+        self._return_animation.setStartValue(self.pos())
+        self._return_animation.setEndValue(target)
+        self._return_animation.start()
+
     def moveEvent(self, event):
-        # 获取主屏幕几何信息
-        screen_geometry = self.screen().availableGeometry()
-
-        # 获取当前窗口几何信息
-        window_geometry = self.geometry()
-
-        # 检查窗口是否超出屏幕边界
-        x = window_geometry.x()
-        y = window_geometry.y()
-        width = window_geometry.width()
-        height = window_geometry.height()
-
-        # 限制窗口位置
-        if x < screen_geometry.left():
-            x = screen_geometry.left()
-        elif x + width > screen_geometry.right():
-            x = screen_geometry.right() - width
-
-        if y < screen_geometry.top():
-            y = screen_geometry.top()
-        elif y + height > screen_geometry.bottom():
-            y = screen_geometry.bottom() - height
-
-        # 如果位置需要调整，则重新设置位置
-        if x != window_geometry.x() or y != window_geometry.y():
-            self.move(x, y)
-
+        # 鼠标拖动及回位动画过程中不直接钳制坐标，否则会与当前移动互相抢位置。
+        animation_running = (self._return_animation is not None and
+                             self._return_animation.state() == QtCore.QAbstractAnimation.State.Running)
+        if not self._isTracking and not animation_running:
+            self._keep_window_visible()
         super().moveEvent(event)
 
-    # 鼠标移动事件
+    def event(self, event):
+        # 系统切换焦点或丢失鼠标抓取时可能不再收到松键事件，不能一直停在越界位置。
+        if self._isTracking and event.type() in (QtCore.QEvent.Type.WindowDeactivate,
+                                                  QtCore.QEvent.Type.UngrabMouse):
+            self._finish_window_drag()
+        return super().event(event)
+
     def mouseMoveEvent(self, a0: QtGui.QMouseEvent):
-        if self._startPos:
-            self._endPos = a0.pos() - self._startPos
-            # 移动窗口
-            self.move(self.pos() + self._endPos)
+        if self._isTracking and a0.buttons() & Qt.MouseButton.LeftButton:
+            # 使用全局鼠标坐标与按下时的固定偏移，不随窗口移动重新计算偏移。
+            self.move(a0.globalPosition().toPoint() - self._startPos)
+            a0.accept()
+            return
+        if self._isTracking:
+            self._finish_window_drag()
+        super().mouseMoveEvent(a0)
 
-    # 鼠标按下事件
     def mousePressEvent(self, a0: QtGui.QMouseEvent):
-        # 根据鼠标按下时的位置判断是否在QFrame范围内
-        if self.childAt(a0.pos().x(), a0.pos().y()).objectName() == "FrameTitle":
-            # 判断鼠标按下的是左键
-            if a0.button() == QtCore.Qt.MouseButton.LeftButton:
-                self._isTracking = True
-                # 记录初始位置
-                self._startPos = QtCore.QPoint(a0.pos().x(), a0.pos().y())
+        child = self.childAt(a0.position().toPoint())
+        if (a0.button() == Qt.MouseButton.LeftButton and child is not None and
+                child.objectName() == "FrameTitle"):
+            self._isTracking = True
+            if self._return_animation is not None:
+                self._return_animation.stop()
+            self._startPos = a0.globalPosition().toPoint() - self.pos()
+            a0.accept()
+            return
+        super().mousePressEvent(a0)
 
-    # 鼠标松开事件
+    def _finish_window_drag(self):
+        """松手后只计算一次回位目标；重新按下标题栏可以接管尚未完成的动画。"""
+        self._isTracking = False
+        self._startPos = None
+        self._keep_window_visible(animate=True)
+
     def mouseReleaseEvent(self, a0: QtGui.QMouseEvent):
-        if a0.button() == QtCore.Qt.MouseButton.LeftButton:
-            self._isTracking = False
-            self._startPos = None
-            self._endPos = None
+        if self._isTracking and a0.button() == Qt.MouseButton.LeftButton:
+            self._finish_window_drag()
+            a0.accept()
+            return
+        super().mouseReleaseEvent(a0)
 
     """进阶设定 导航栏交互 初始化"""
 

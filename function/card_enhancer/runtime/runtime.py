@@ -1,5 +1,6 @@
 """可单独验证的合成屋操作模块；不包含自动选路径或循环强化策略。"""
 
+import math
 import os
 import threading
 import time
@@ -85,8 +86,10 @@ class FAAWindowTransport:
         self._check_window()
         if not 0 <= x < 950 or not 0 <= y < 590:
             raise ValueError("点击不在游戏客户区内")
-        if not T_ACTION_QUEUE_TIMER.isRunning() or T_ACTION_QUEUE_TIMER.zoom_rate != 1.0:
-            raise RecognitionError("[强卡测试] [动作队列] 未启动或缩放不是1.0，禁止点击")
+        # 识图坐标不缩放；FAA 动作队列投递鼠标消息时统一应用系统倍率。
+        zoom_rate = T_ACTION_QUEUE_TIMER.zoom_rate
+        if not T_ACTION_QUEUE_TIMER.isRunning() or zoom_rate is None or not math.isfinite(zoom_rate) or zoom_rate <= 0:
+            raise RecognitionError("[强卡测试] [动作队列] 未启动或缩放倍率无效，禁止点击")
         T_ACTION_QUEUE_TIMER.add_click_to_queue(self.faa.handle, int(x), int(y))
 
     def enter_house(self):
@@ -206,10 +209,18 @@ class SynthesisRuntime(GridNavigationMixin, WorkbenchRuntimeMixin, PackRuntimeMi
         """
         if not isinstance(error, SubmissionUnconfirmed):
             raise ValueError("只有消费提交未确认时可以刷新恢复")
+        self._refresh_game_session(report, "[恢复] 当前窗口适配器不支持FAA刷新，结果未知，已停止")
+
+    def refresh_after_settlement(self, report):
+        """已确认的周期刷新入口；调用方须先安全取回留槽主卡，再完整重扫库存。"""
+        self._refresh_game_session(report, "[周期刷新] 当前窗口适配器不支持FAA刷新，已停止")
+
+    def _refresh_game_session(self, report, unsupported_message):
+        """刷新及解锁前统一作废会话库存、选中对象和识图坐标；不提交消费。"""
         self._check_running()
         recover = getattr(self.transport, "recover_game", None)
         if not callable(recover):
-            raise RuntimeStopped("[强卡测试] [恢复] 当前窗口适配器不支持FAA刷新，结果未知，已停止")
+            raise RuntimeStopped(f"[强卡测试] {unsupported_message}")
         self.inventory_cache = None
         self.last_inventory = self._prepared_inventory = None
         self._pack_scanner = None

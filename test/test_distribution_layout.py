@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -26,6 +27,10 @@ SPEC.loader.exec_module(packager)
 
 class DistributionLayoutTests(unittest.TestCase):
     """实际复制文件，并验证入口完整性、文件白名单和清理边界。"""
+
+    def setUp(self):
+        # 不继承维护机的正式归档路径，所有真实复制只写本轮临时测试目录。
+        self.enterContext(patch.dict(os.environ, FAA_PACKAGE_ARCHIVE_DIR=""))
 
     def fixture(self, root):
         """生成最小源码布局，额外放入不应进入发行包的开发与运行缓存文件。"""
@@ -55,6 +60,7 @@ class DistributionLayoutTests(unittest.TestCase):
         write("tool/faa_launcher/build.ps1", b"developer tool")
         write(".git/HEAD", b"source only")
         write("image_resource_db.local.json", b"private database configuration fixture")
+        write("_dist/old-release.zip", b"historical release fixture")
         excel = Path("resource/db/点我获取更多图像资源 2026-10-27.xlsx")
         write(excel)
         return excel
@@ -88,6 +94,8 @@ class DistributionLayoutTests(unittest.TestCase):
             self.assertFalse((release / ".git").exists())
             self.assertFalse((release / "image_resource_db.local.json").exists())
             self.assertFalse((staging / "image_resource_db.local.json").exists())
+            self.assertFalse((release / "_dist").exists())
+            self.assertFalse((staging / "_dist").exists())
 
     def test_missing_source_exe_fails_before_replacing_existing_output(self):
         with tempfile.TemporaryDirectory(prefix="FAA 缺失入口保护 ") as directory:
@@ -107,12 +115,59 @@ class DistributionLayoutTests(unittest.TestCase):
                 build_distribution_from_source(source, root / "staging")
             self.assertFalse((root / "staging").exists())
 
+    def test_archive_defaults_to_source_root_not_old_external_history(self):
+        with tempfile.TemporaryDirectory(prefix="FAA 根目录归档 ") as directory:
+            base = Path(directory)
+            source = base / "source"
+            source.mkdir()
+            old_history = base / "_Archive" / "FAA构建与发布历史" / "_dist"
+            old_history.mkdir(parents=True)
+            self.assertEqual(packager.distribution_archive_root(source), source.resolve() / "_dist")
+            self.assertFalse((source / "_dist").exists())
+            override = base / "explicit"
+            with patch.dict(os.environ, FAA_PACKAGE_ARCHIVE_DIR=str(override)):
+                self.assertEqual(packager.distribution_archive_root(source), override.resolve())
+
+    def test_linked_worktree_uses_main_project_archive(self):
+        with tempfile.TemporaryDirectory(prefix="FAA 工作树归档 ") as directory:
+            base = Path(directory)
+            main = base / "main project"
+            worktree = base / "_biuld" / "temporary source"
+            common_dir = main / ".git"
+            git_dir = common_dir / "worktrees" / "temporary"
+            git_dir.mkdir(parents=True)
+            worktree.mkdir(parents=True)
+            (main / "LICENSE").write_text("fixture", encoding="utf8")
+            (worktree / ".git").write_text(f"gitdir: {git_dir}", encoding="utf8")
+            # 模拟 Git 的真实双路径输出，不创建需要后台清理的临时 Git 仓库。
+            result = f"{git_dir}\n{common_dir}"
+            with patch.object(packager, "run_git", return_value=result) as query:
+                self.assertEqual(packager.distribution_archive_root(worktree), main.resolve() / "_dist")
+                query.assert_called_once_with(worktree.resolve(),
+                    ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])
+                self.assertFalse((worktree / "_dist").exists())
+                explicit = base / "override"
+                with patch.dict(os.environ, FAA_PACKAGE_ARCHIVE_DIR=str(explicit)):
+                    self.assertEqual(packager.distribution_archive_root(worktree), explicit.resolve())
+
+    def test_unresolved_worktree_requires_explicit_archive(self):
+        with tempfile.TemporaryDirectory(prefix="FAA 工作树路径保护 ") as directory:
+            source = Path(directory)
+            (source / ".git").write_text("gitdir: missing", encoding="utf8")
+            with patch.object(packager, "run_git", return_value=""):
+                with self.assertRaisesRegex(RuntimeError, "FAA_PACKAGE_ARCHIVE_DIR"):
+                    packager.distribution_archive_root(source)
+                self.assertFalse((source / "_dist").exists())
+                target = source / "explicit"
+                with patch.dict(os.environ, FAA_PACKAGE_ARCHIVE_DIR=str(target)):
+                    self.assertEqual(packager.distribution_archive_root(source), target.resolve())
+
     def test_successful_packaging_archives_then_cleans_only_staging(self):
         """只有归档完成并通过发行校验后才删除暂存，源码与其他 dist 文件保留。"""
         with tempfile.TemporaryDirectory(prefix="FAA 发行暂存清理 ") as directory:
             base = Path(directory)
             source = base / "_biuld" / "source"
-            history = base / "_Archive" / "FAA构建与发布历史" / "_dist"
+            history = source / "_dist"
             history.mkdir(parents=True)
             excel = self.fixture(source)
             extra = source / "function/globals/EXTRA.py"
@@ -135,6 +190,7 @@ class DistributionLayoutTests(unittest.TestCase):
                 self.assertIsNone(package.testzip())
                 self.assertEqual(package.read(LAUNCHER_EXE), (archive / LAUNCHER_EXE).read_bytes())
             self.assertEqual(retained.read_text(encoding="utf-8"), "keep")
+            self.assertEqual((history / "old-release.zip").read_bytes(), b"historical release fixture")
             self.assertTrue((source / ROOT_ENTRY_DIRECTORY / LAUNCHER_EXE).is_file())
 
     def test_archive_failure_preserves_staging(self):

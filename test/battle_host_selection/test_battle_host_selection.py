@@ -65,7 +65,7 @@ class BattleHostSelectionTest(unittest.TestCase):
             players[pid] = faa
         task = SimpleNamespace(
             faa_dict=players, battle=Mock(return_value=(0, {}, 1)),
-            batch_reload_game=Mock(return_value=None), output_player_loot=Mock(),
+            batch_reload_game=Mock(return_value=None), output_battle_loot=Mock(),
         )
         task.goto_stage_and_invite = MethodType(todo.ThreadTodo.goto_stage_and_invite, task)
         task.invite = MethodType(todo.ThreadTodo.invite, task)
@@ -84,6 +84,57 @@ class BattleHostSelectionTest(unittest.TestCase):
         }
         options.update(overrides)
         return todo.ThreadTodo.battle_1_1_n(task, **options)
+
+    def test_multi_round_loot_is_reported_once_before_stage_completion(self):
+        """双人同场不重复计数，一方识别失败仍保留另一方的物品。"""
+        task = self.make_task()
+        task.output_battle_loot = todo.ThreadTodo.output_battle_loot
+        task.battle.side_effect = [
+            (0, {1: {"loots": {"砂纸": 1, "木块": 2}, "chests": {"煤油": 1}},
+                 2: {"loots": {"木块": 3}, "chests": {}}}, 1),
+            (0, {1: {"loots": None, "chests": None},
+                 2: {"loots": {"木块": 1}, "chests": {"煤油": 2}}}, 1),
+            (0, {}, 1),
+        ]
+        events = Mock()
+        events.attach_mock(self.signal.PRINT_TO_UI.emit, "log")
+        self.signal.IMAGE_TO_UI = events.images
+        with (
+            patch.object(todo, "ranking_read_data", return_value={"ranking": ["木块"]}),
+            patch.object(todo, "create_drops_image", side_effect=lambda count_dict: count_dict),
+        ):
+            self.assertIsNone(self.run_battle(task, max_times=3))
+
+        events.images.emit.assert_called_once()
+        self.assertEqual([event[0] for event in events.mock_calls[-3:]], ["log", "images.emit", "log"])
+        self.assertIn("正常场次:3次", events.mock_calls[-3].kwargs["text"])
+        self.assertIn("3次 完成", events.mock_calls[-1].kwargs["text"])
+        report = events.images.emit.call_args.kwargs
+        self.assertEqual(report["summary"], "有效识别场次2场，总计10个物品。")
+        self.assertEqual(report["player_id"], 0)
+        self.assertEqual(list(report["image"].items()), [
+            ("1P 战利品 · 有效识别 1 场", {"木块": 2, "砂纸": 1}),
+            ("1P 宝箱 · 有效识别 1 场", {"煤油": 1}),
+            ("2P 战利品 · 有效识别 2 场", {"木块": 4}),
+            ("2P 宝箱 · 有效识别 2 场", {"煤油": 2}),
+        ])
+
+    def test_solo_loot_keeps_player_route_and_both_images(self):
+        """单人轮战仅汇报当前角色，识别全部失败时仍能查看两张空图。"""
+        self.signal.IMAGE_TO_UI = Mock()
+        with (
+            patch.object(todo, "ranking_read_data", return_value={"ranking": []}),
+            patch.object(todo, "create_drops_image", side_effect=lambda count_dict: count_dict),
+        ):
+            for pid in (1, 2):
+                with self.subTest(player=pid):
+                    self.signal.IMAGE_TO_UI.reset_mock()
+                    todo.ThreadTodo.output_battle_loot([pid], [{"loot_dict_list": {}}])
+                    self.signal.IMAGE_TO_UI.emit.assert_called_once_with(
+                        image={f"{pid}P 战利品 · 有效识别 0 场": {}, f"{pid}P 宝箱 · 有效识别 0 场": {}},
+                        summary="有效识别场次0场，总计0个物品。",
+                        player_id=pid,
+                    )
 
     def test_mu_creates_and_invites_from_second_player_and_keeps_account_plans(self):
         """使用真实 MU 建房及邀请代码，检查两轮战斗和退出始终沿用 2P 房主。"""

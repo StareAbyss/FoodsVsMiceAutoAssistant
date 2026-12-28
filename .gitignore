@@ -17,6 +17,7 @@ image_resource_db.local.json
 
 # 忽略本地分发产物
 dist/
+/_dist/
 
 # 忽略本地更新与备份运行数据
 backups/
