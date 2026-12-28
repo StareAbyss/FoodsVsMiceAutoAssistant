@@ -209,10 +209,18 @@ class SynthesisRuntime(GridNavigationMixin, WorkbenchRuntimeMixin, PackRuntimeMi
         """
         if not isinstance(error, SubmissionUnconfirmed):
             raise ValueError("只有消费提交未确认时可以刷新恢复")
+        self._refresh_game_session(report, "[恢复] 当前窗口适配器不支持FAA刷新，结果未知，已停止")
+
+    def refresh_after_settlement(self, report):
+        """已确认的周期刷新入口；调用方须先安全取回留槽主卡，再完整重扫库存。"""
+        self._refresh_game_session(report, "[周期刷新] 当前窗口适配器不支持FAA刷新，已停止")
+
+    def _refresh_game_session(self, report, unsupported_message):
+        """刷新及解锁前统一作废会话库存、选中对象和识图坐标；不提交消费。"""
         self._check_running()
         recover = getattr(self.transport, "recover_game", None)
         if not callable(recover):
-            raise RuntimeStopped("[强卡测试] [恢复] 当前窗口适配器不支持FAA刷新，结果未知，已停止")
+            raise RuntimeStopped(f"[强卡测试] {unsupported_message}")
         self.inventory_cache = None
         self.last_inventory = self._prepared_inventory = None
         self._pack_scanner = None

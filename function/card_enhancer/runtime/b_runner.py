@@ -13,6 +13,10 @@ from function.card_enhancer.runtime.reconciliation import compare_card_inventory
 from function.card_enhancer.ui.enhancement_statistics import CardSnapshot, EnhancementRecord
 
 
+GAME_REFRESH_INTERVAL = 2000
+_REFRESH_DUE = object()
+
+
 class BRunner:
     """初始化建账、制卡后全扫，强化后按已确认结果更新；异常不重复提交。"""
 
@@ -28,6 +32,7 @@ class BRunner:
         self.crafted = 0
         self.attempts = 0
         self.house_attempts = 0
+        self.game_attempts = 0
         self.runtime.run_control = control
         # 仅发布已作出的决策，不让展示层参与选卡、配方轮换或中止判断。
         self.state_feed = state_feed
@@ -75,6 +80,7 @@ class BRunner:
 
         连续三次恢复仍无已确认进展后停止；普通识别错误、未知弹窗不套用此恢复流程。
         用户在超时或恢复阶段中止时不清未知卡槽，也不继续密码/进屋/消费阶段。
+        正常强化累计达到周期阈值时，先结束已核对的合成屋会话，再刷新重建库存。
         """
         runtime = self.runtime
         previous = getattr(runtime, "auto_recover_timeouts", False)
@@ -82,11 +88,37 @@ class BRunner:
         recoveries, progress = 0, (self.crafted, self.attempts)
         if self._run_started_at is None:
             self._run_started_at = time.monotonic()
+
+        def refresh_and_replan(refresh, cancellation_reason):
+            """两类刷新均作废旧库存规划，保留本次总统计和已确认的材料不足标记。"""
+            if self.state_feed is not None:
+                self.state_feed.update(cards=None, picture=None, recipes=None, spices=None, clovers=None,
+                                       packs=None, current_craft=None, required_clover=None,
+                                       phase="刷新游戏并重新核对库存")
+            try:
+                self.control.check()
+                refresh()
+                self.control.check()
+            except RecoveryFailed:
+                # FAA密码失败会发END；这是明确故障，不是用户点击中止。
+                raise
+            except RuntimeStopped:
+                if not self.control.requested.is_set():
+                    raise
+                self.log(cancellation_reason)
+                return cancellation_reason
+            self.game_attempts = 0
+            if hasattr(self.planner, "pending"):
+                self.planner.pending.clear()
+            if hasattr(self.planner, "observe_enhancement"):
+                self.planner.observe_enhancement()
+            return None
+
         try:
             self._publish_run_statistics(True)
             while True:
                 try:
-                    return self._run_session()
+                    result = self._run_session()
                 except SubmissionUnconfirmed as error:
                     if self.control.requested.is_set():
                         reason = f"已按用户请求中止；{error}。未刷新、未清槽、未重发。"
@@ -108,36 +140,29 @@ class BRunner:
                     cache = getattr(runtime, "inventory_cache", None)
                     baseline = cache.cards if cache is not None and error.operation == "制作" else None
                     self.log(f"{error}；启动第{recoveries}/3次恢复，不重发原操作。")
-                    if self.state_feed is not None:
-                        self.state_feed.update(cards=None, picture=None, recipes=None, spices=None, clovers=None,
-                                               current_craft=None, required_clover=None, phase="刷新游戏并重新核对库存")
-                    try:
-                        recover(error, self.log)
-                        self.control.check()
-                    except RecoveryFailed:
-                        # FAA密码失败会发END；这是明确故障，不是用户点击中止。
-                        raise
-                    except RuntimeStopped:
-                        if not self.control.requested.is_set():
-                            raise
-                        reason = "已按用户请求中止超时恢复；不继续进入合成屋或提交消费操作。"
-                        self.log(reason)
+                    reason = refresh_and_replan(lambda: recover(error, self.log),
+                                                "已按用户请求中止超时恢复；不继续进入合成屋或提交消费操作。")
+                    if reason is not None:
                         return reason
-                    if hasattr(self.planner, "pending"):
-                        self.planner.pending.clear()
-                    if hasattr(self.planner, "observe_enhancement"):
-                        # 刷新后的完整实扫会建立新基线，未知消费不能继续沿用旧批次预算。
-                        self.planner.observe_enhancement()
                     # 已确认的材料不足仍保留；主卡按重扫后的全体好卡重新选择。
                     self._recovery_craft_before = baseline
                     self._after_recovery = True
                     self.log("[强卡测试] [恢复] 刷新及二级密码验证完成；重新进屋、完整扫描库存后重新规划。")
+                else:
+                    if result is not _REFRESH_DUE:
+                        return result
+                    self.log(f"[强卡测试] [周期刷新] 本次刷新后已确认强化{self.game_attempts}次；开始刷新游戏。")
+                    reason = refresh_and_replan(lambda: runtime.refresh_after_settlement(self.log),
+                                                "已按用户请求中止周期刷新；不继续进入合成屋或提交消费操作。")
+                    if reason is not None:
+                        return reason
+                    self.log("[强卡测试] [周期刷新] 刷新及二级密码验证完成；重新进屋、完整扫描库存后重新规划。")
         finally:
             runtime.auto_recover_timeouts = previous
             self._publish_run_statistics(False)
 
     def _run_session(self):
-        """正常、缺材料及主动中止均返回明确原因；未知结果不清槽、不重新提交。"""
+        """返回停止原因或周期刷新请求；未知结果不清槽、不重新提交。"""
         runtime = self.runtime
         safe_to_return = False
         previous_retention = getattr(runtime, "retain_main_for_run", False)
@@ -198,6 +223,12 @@ class BRunner:
             while True:
                 self.control.check()
                 action = stop or self.planner.next_action(rows, recipes, spices, clovers)
+                # 停止优先；否则在下一次消费前退出会话，已规划的旧坐标不得带入刷新后的库存。
+                if self.game_attempts >= GAME_REFRESH_INTERVAL and not isinstance(action, StopAction):
+                    if hasattr(runtime, "release_retained_main"):
+                        with self.control.cleanup():
+                            runtime.release_retained_main()
+                    return _REFRESH_DUE
                 # 达到100次不打断现成路径；只在下一步要制卡时重进，随后执行原需求。
                 # 不重新初始化/规划、不重扫道具；制卡结束已有的扫描会更新重排后的卡片位置。
                 if isinstance(action, CraftAction) and self.house_attempts >= 100:
@@ -321,6 +352,7 @@ class BRunner:
                     layout_retries = 0
                     self.attempts += 1
                     self.house_attempts += 1
+                    self.game_attempts += 1
                     self._publish_run_statistics(True)
                     rows, clovers = result.inventory_after, result.clovers_after
                     if hasattr(self.planner, "observe_enhancement"):
