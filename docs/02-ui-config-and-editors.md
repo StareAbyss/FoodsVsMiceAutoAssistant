@@ -34,6 +34,7 @@
 - `QMainWindowLoadUI`
   - `uic.loadUi()` 加载 `resource/ui/FAA_3.0.ui`
   - 设置标题、Logo、主题、系统托盘、无边框窗口、最小化到托盘
+  - 主窗口标题栏拖动期间不限制位置，松开后仅对越出屏幕工作区的位置执行一次轻微回弹；较小屏幕无法容纳完整窗口时保留左上角及标题栏
   - 初始化导航、搜索下拉框、样式
 - `QMainWindowLog`
   - 创建 `SIGNAL.PRINT_TO_UI`、`SIGNAL.IMAGE_TO_UI`、`SIGNAL.DIALOG`
