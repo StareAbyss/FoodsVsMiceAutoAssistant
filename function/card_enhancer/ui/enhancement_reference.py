@@ -30,6 +30,10 @@ GOOD_CARD_BASE = (
     (0.090, 0.031, 0.011),
 )
 
+# 内部预测使用统一品质系数；不作为实机显示概率或上传数据。
+SIDE_QUALITY_FACTORS = {"good": 1.0, "medium": 0.9, "bad": 0.8}
+
+
 # 强卡!B7:D18，索引为表格中的四叶草档位。
 CLOVER_MULTIPLIERS = (1, 1.2, 1.4, 1.7, 2, 2.4, 2.7, 3, 3.2, 3.6, 4, 4.2)
 
@@ -103,15 +107,18 @@ def success_probability(
     clover_level: int,
     guild_bonus: float,
     vip_bonus: float,
+    *,
+    qualities: tuple[str | None, str | None, str | None] | None = None,
 ) -> float | None:
     """复刻强卡!W/Y/U：首副卡全额，其余两张各 1/3，加成后乘四叶草。
 
-    表格仅有好卡副卡数据；缺副卡、超出差值 0~2 或表中“-”返回 None。
+    品质系数仅用于内部预测；qualities 未指定时保留 UI 好卡基准。
+    明确给出品质时按每张副卡分别乘系数，未知品质、缺副卡、超出差值 0~2 或表中“-”返回 None。
     保险只影响失败后果，不计入表格的成功率公式。
     """
     if not 0 <= main_star < len(GOOD_CARD_BASE) or not 0 <= clover_level < len(CLOVER_MULTIPLIERS):
         return None
-    if sides[0] is None:
+    if sides[0] is None or (qualities is not None and len(qualities) != len(sides)):
         return None
     base = 0.0
     for index, side_star in enumerate(sides):
@@ -125,5 +132,9 @@ def success_probability(
         contribution = GOOD_CARD_BASE[main_star][delta]
         if contribution is None:
             return None
+        factor = 1.0 if qualities is None else SIDE_QUALITY_FACTORS.get(qualities[index])
+        if factor is None:
+            return None
+        contribution *= factor
         base += contribution if index == 0 else contribution / 3
     return min(1.0, base * (1 + guild_bonus + vip_bonus) * CLOVER_MULTIPLIERS[clover_level])
