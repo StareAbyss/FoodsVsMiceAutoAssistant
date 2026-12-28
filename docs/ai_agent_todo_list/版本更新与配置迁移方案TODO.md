@@ -77,7 +77,7 @@
   - 抽出无 UI 的迁移核心。
   - 支持 `migrate_user_data(source_root, target_root, selected_names)`。
   - 支持整文件覆盖、整目录替换、普通文件夹合并和 UUID JSON 合并。
-  - 战斗方案、微调方案、任务序列均按 UUID 合并，避免旧配置覆盖新版内置方案。
+  - 战斗方案、微调方案、强卡方案、任务序列均按 UUID 合并。强卡方案优先读取 `card_enhancer_plan/`，旧版回退读取 `logs/card_enhancer/plans/`，目标固定为 `card_enhancer_plan/`。
 
 - [x] 新增微调方案协议扫描与兼容迁移
   - FAA 启动和手动打开微调方案编辑器时扫描全部 `meta_data.version`。
