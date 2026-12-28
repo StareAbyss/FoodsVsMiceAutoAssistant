@@ -1251,8 +1251,8 @@ class CardEnhancerPrototype(QMainWindow):
         self._loading_plan = False
         self._close_after_run = False
         self.setWindowTitle("FAA强卡" if start_in_faa else ("FAA 强卡器 · 体验版" if standalone else "FAA 强卡器 · TEST"))
-        self.resize(760, 860)
-        self.setMinimumSize(720, 720)
+        self.resize(840, 860)
+        self.setMinimumHeight(720)
         self._initial_palette = QPalette(QApplication.palette())
         self._build_ui()
         disable_setting_wheel_interactions(self)

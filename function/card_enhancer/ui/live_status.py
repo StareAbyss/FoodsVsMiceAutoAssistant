@@ -7,11 +7,11 @@ from math import floor
 
 import numpy as np
 
-from PyQt6.QtCore import QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
-    QStyle, QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,
 )
 
 from function.globals.get_paths import PATHS
@@ -30,8 +30,8 @@ TARGET_COLORS = {"强化目标": "#67a8dc", "制作目标": "#69c49a"}
 STATUS_LABELS = {"强化目标": "强化", "制作目标": "制作", "素材不足": "不足",
                  "数量不足": "不足", "配方耗尽": "耗尽"}
 # 状态横幅全部叠在40×50卡面内，不再为外框、叉号或卡面下的提示额外留高。
-# 道具使用40×40图标加四周2px留白，纵横视觉间距同为4px；名称仍可悬停查看。
-TILE_WIDTH, CARD_TILE_HEIGHT, ITEM_TILE_HEIGHT, TILE_GAP = 44, 68, 44, 0
+# 道具原图有44和49两种边长，按最大图四周各留1px，配方与道具共用七列。
+TILE_WIDTH, CARD_TILE_HEIGHT, ITEM_TILE_HEIGHT, TILE_GAP = 51, 68, 51, 0
 RESOURCE_COLUMNS = 7
 
 
@@ -140,11 +140,12 @@ class StatusTile(QWidget):
         return font
 
     def image_rect(self):
-        """蒙版、横幅和数量都按真实缩放后的图像边界定位。"""
-        box = QSize(40, 50 if self.kind == "card" else 40)
-        size = (self.pixmap.size().scaled(box, Qt.AspectRatioMode.KeepAspectRatio)
-                if not self.pixmap.isNull() else box)
-        top = 4 if self.kind == "card" else 2
+        """保留原图大小，只有超出格子的资源才等比缩小。"""
+        box = QSize(40, 50) if self.kind == "card" else QSize(49, 49)
+        size = box if self.pixmap.isNull() else self.pixmap.size()
+        if size.width() > box.width() or size.height() > box.height():
+            size = size.scaled(box, Qt.AspectRatioMode.KeepAspectRatio)
+        top = 4 if self.kind == "card" else 1
         return QRect((self.width() - size.width()) // 2, top + (box.height() - size.height()) // 2,
                      size.width(), size.height())
 
@@ -255,7 +256,7 @@ class ResourceGrid(QWidget):
         self.tiles_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for column in range(RESOURCE_COLUMNS):
             self.tiles_layout.setColumnMinimumWidth(column, TILE_WIDTH)
-        layout.addWidget(self.body)
+        layout.addWidget(self.body, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.tiles = {}
         self.body.hide()
         self.fit_content_height()
@@ -288,7 +289,7 @@ class ResourceGrid(QWidget):
 
 
 class BackpackCanvas(QWidget):
-    """真实长图叠加识别名称；七列比例固定，名称字号随格宽自适应。"""
+    """按原图绘制七列卡片，防止缩小时丢失星级数字中仅一个像素的笔画。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -297,7 +298,7 @@ class BackpackCanvas(QWidget):
         self.gray_image = QImage()
         self.scope_reasons = ()
         self.completed_cards = ()
-        self.setMinimumWidth(210)
+        self.setFixedWidth(22 + 7 * 49)
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(320)
@@ -319,20 +320,11 @@ class BackpackCanvas(QWidget):
         self.scope_reasons = tuple(tuple(card_scope_reason(plan, card, rules, target_star) for card in row.cells) for row in rows)
         self.completed_cards = tuple(tuple(is_completed_card(plan, card, rules, target_star) for card in row.cells)
                                      for row in rows)
-        self._fit_height()
+        self.setFixedHeight(max(320, len(rows) * 57))
         self.update()
 
-    def _fit_height(self):
-        """只随可用宽度/行数调整长图高度，不把长图高度传给外层窗口。"""
-        rows = () if self.state is None or self.state.cards is None else self.state.cards
-        self.setFixedHeight(max(320, round(len(rows) * self.cell_width() * 57 / 49)))
-
     def cell_width(self):
-        return (self.width() - 22) / 7
-
-    def resizeEvent(self, event):
-        self._fit_height()
-        super().resizeEvent(event)
+        return 49
 
     def name_font(self, text, width, height=None):
         """不截断名称；按当前实际格宽收缩到完整可见。"""
@@ -364,28 +356,27 @@ class BackpackCanvas(QWidget):
                              "暂无卡片背包数据")
             return
         cell = self.cell_width()
-        scale = cell / 49
         if not self.image.isNull():
-            painter.drawImage(QRectF(22, 0, cell * 7, self.image.height() * scale), self.image)
-        first = max(0, int(event.rect().top() / (57 * scale)))
-        last = min(len(self.state.cards), int(event.rect().bottom() / (57 * scale)) + 1)
+            painter.drawImage(22, 0, self.image)
+        first = max(0, event.rect().top() // 57)
+        last = min(len(self.state.cards), event.rect().bottom() // 57 + 1)
         for row in self.state.cards[first:last]:
-            y = row.index * 57 * scale
+            y = row.index * 57
             painter.setFont(self.row_number_font(str(row.index + 1)))
             painter.setPen(QColor("#8f9dab"))
-            painter.drawText(QRectF(0, y, 20, 57 * scale), Qt.AlignmentFlag.AlignCenter, str(row.index + 1))
+            painter.drawText(QRectF(0, y, 20, 57), Qt.AlignmentFlag.AlignCenter, str(row.index + 1))
             for column, card in enumerate(row.cells):
                 x = 22 + column * cell
                 reason = self.scope_reasons[row.index][column]
                 if reason and card.kind in (CellKind.CARD, CellKind.UNKNOWN) and not self.gray_image.isNull():
                     height = min(57, self.gray_image.height() - row.index * 57)
-                    rect = QRectF(x, y, cell, height * scale)
+                    rect = QRectF(x, y, cell, height)
                     painter.fillRect(rect, self.palette().window())
                     painter.setOpacity(.48)
                     painter.drawImage(rect, self.gray_image, QRectF(column * 49, row.index * 57, 49, height))
                     painter.setOpacity(1)
                 if self.completed_cards[row.index][column]:
-                    self._draw_completed(painter, QRectF(x, y, cell, 48 * scale))
+                    self._draw_completed(painter, QRectF(x, y, cell, 48))
                 text = (card.precise_name or "未识别") if card.kind == CellKind.CARD else {
                     CellKind.EMPTY: "空格", CellKind.VOID: "未开放", CellKind.UNKNOWN: "未识别",
                 }.get(card.kind, "未知")
@@ -393,9 +384,9 @@ class BackpackCanvas(QWidget):
                     "#ffb454" if card.kind == CellKind.UNKNOWN else "#99a5b2")
                 if self.image.isNull():
                     painter.setPen(QColor("#59626d"))
-                    painter.drawRect(QRectF(x + 1, y + 1, cell - 2, 57 * scale - 2))
-                    painter.drawText(QRectF(x, y, cell, 42 * scale), Qt.AlignmentFlag.AlignCenter, "图像暂不可用")
-                rect = QRectF(x + 1, y + 48 * scale, cell - 2, 9 * scale)
+                    painter.drawRect(QRectF(x + 1, y + 1, cell - 2, 57 - 2))
+                    painter.drawText(QRectF(x, y, cell, 42), Qt.AlignmentFlag.AlignCenter, "图像暂不可用")
+                rect = QRectF(x + 1, y + 48, cell - 2, 9)
                 painter.fillRect(rect, QColor("#18212b"))
                 painter.setFont(self.name_font(text, cell, rect.height()))
                 painter.setPen(QColor(color))
@@ -424,7 +415,7 @@ class BackpackCanvas(QWidget):
         """悬停查看完整名称、星级和绑定，未知信息仍明确显示为未知。"""
         if self.state is not None and self.state.cards:
             column = int((event.position().x() - 22) / self.cell_width())
-            index = int(event.position().y() / (self.cell_width() * 57 / 49))
+            index = int(event.position().y() / 57)
             if event.position().x() >= 22 and 0 <= column < 7 and 0 <= index < len(self.state.cards):
                 card = self.state.cards[index].cells[column]
                 binding = "绑定未知" if card.bound is None else "绑定" if card.bound else "不绑"
@@ -474,7 +465,6 @@ class LiveStatusPage(QWidget):
         self.resources_scroll.setWidgetResizable(True)
         self.resources_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.resources_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scrollbar_width = self.resources_scroll.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
         self.columns_layout.addWidget(self.resources_scroll, 350)
         body = QWidget(self.resources_scroll)
         resources = QVBoxLayout(body)
@@ -518,15 +508,9 @@ class LiveStatusPage(QWidget):
                                         "允许行按方案优先级；其余按卡片ID。")
         resources.addStretch(1)
         self.resources_scroll.setWidget(body)
-        # 七格308px之外还需计入组框自身边距、布局边距和总区域的纵向滚动条，避免窄窗口裁图。
-        self.recipe_group.ensurePolished()
-        margins = (self.recipe_group.contentsMargins(), recipes_layout.contentsMargins(), resources.contentsMargins())
-        self.resources_scroll.setMinimumWidth(RESOURCE_COLUMNS * TILE_WIDTH +
-                                             sum(margin.left() + margin.right() for margin in margins) + scrollbar_width)
         bag_group = QGroupBox("完整卡片背包 · 未扫描", self)
         # 标题的行数、来源文字会变化；禁止标题长度参与横向尺寸分配。
         bag_group.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        bag_group.setMinimumWidth(250)
         self.columns_layout.addWidget(bag_group, 380)
         self.backpack_group = bag_group
         bag_layout = QVBoxLayout(bag_group)
@@ -539,7 +523,31 @@ class LiveStatusPage(QWidget):
         self.backpack_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.backpack = BackpackCanvas(self.backpack_scroll)
         self.backpack_scroll.setWidget(self.backpack)
+        self.backpack_scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         bag_layout.addWidget(self.backpack_scroll)
+        for scroll in (self.resources_scroll, self.backpack_scroll):
+            scroll.verticalScrollBar().installEventFilter(self)
+        self._fit_columns()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.StyleChange, QEvent.Type.Resize):
+            self._fit_columns()
+        return super().eventFilter(watched, event)
+
+    def _fit_columns(self):
+        """两列分别预留滚动条和组框边距，宽窗口多出的空间留在原图两侧。"""
+        def group_padding(group):
+            group.ensurePolished()
+            margins = group.contentsMargins() + group.layout().contentsMargins()
+            return margins.left() + margins.right()
+
+        margins = self.resources_layout.contentsMargins()
+        self.resources_scroll.setMinimumWidth(
+            RESOURCE_COLUMNS * TILE_WIDTH + group_padding(self.recipe_group) + margins.left() + margins.right()
+            + self.resources_scroll.verticalScrollBar().sizeHint().width())
+        self.backpack_group.setMinimumWidth(
+            self.backpack.width() + group_padding(self.backpack_group)
+            + self.backpack_scroll.verticalScrollBar().sizeHint().width())
 
     def _item_group(self, title, parent, layout, *, split_binding=True):
         """四叶草保留两个绑定区，香料合为一格区；每区七列换行，不随库存重排。"""
@@ -577,7 +585,7 @@ class LiveStatusPage(QWidget):
         self.backpack.state, self.backpack.image, self.backpack.gray_image = None, QImage(), QImage()
         self.backpack.scope_reasons, self.backpack.completed_cards = (), ()
         self.backpack.scope_reasons = ()
-        self.backpack._fit_height()
+        self.backpack.setFixedHeight(320)
         self.backpack.update()
         self.resources_scroll.verticalScrollBar().setValue(0)
         self.backpack_scroll.verticalScrollBar().setValue(0)
