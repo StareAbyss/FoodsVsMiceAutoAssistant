@@ -36,7 +36,7 @@ RESOURCE_COLUMNS = 7
 
 
 def inventory_count(items, name, bound=None):
-    """只在完整观察中汇总同名堆叠；任何未确认数量/绑定都不能变成0。
+    """按名称和绑定状态汇总已识别的堆叠，不把未知占用当作耗尽。
 
     Args:
         items: 已扫描的道具tuple，None表示尚未扫描。
@@ -44,23 +44,27 @@ def inventory_count(items, name, bound=None):
         bound: True/False分绑定行，None为全绑定类型合计。
 
     Returns:
-        int | None: 确认的总份数；未扫描或相关堆叠含未知信息时为None。
+        int | None: 已识别的份数。未扫描、同名堆叠信息不全或无法确认耗尽时返回 None。
     """
     if items is None:
         return None
     total = 0
+    has_unidentified = False
     for item in items:
         if item.empty:
             continue
+        if bound is not None and type(item.bound) is bool and item.bound != bound:
+            continue
         if item.name is None:
-            return None
+            # 香料栏也会出现非香料。未知格不抹掉已识别的数量，但可能遮住尚未识别的库存。
+            has_unidentified = True
+            continue
         if item.name != name:
             continue
         if type(item.count) is not int or item.count < 0 or (bound is not None and type(item.bound) is not bool):
             return None
-        if bound is None or item.bound == bound:
-            total += item.count
-    return total
+        total += item.count
+    return None if has_unidentified and total == 0 else total
 
 
 @lru_cache(maxsize=1)
