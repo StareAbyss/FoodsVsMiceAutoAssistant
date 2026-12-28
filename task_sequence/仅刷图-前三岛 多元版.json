@@ -13,7 +13,7 @@
         "tooltip": "",
         "task_args": {
             "stage_id": "MU-1-1",
-            "max_times": 12,
+            "max_times": 15,
             "need_key": true,
             "player": [
                 2,
@@ -46,7 +46,7 @@
         "tooltip": "",
         "task_args": {
             "stage_id": "MU-1-2",
-            "max_times": 23,
+            "max_times": 15,
             "need_key": true,
             "player": [
                 2,
@@ -79,7 +79,7 @@
         "tooltip": "",
         "task_args": {
             "stage_id": "MU-2-1",
-            "max_times": 5,
+            "max_times": 15,
             "need_key": true,
             "player": [
                 2,
