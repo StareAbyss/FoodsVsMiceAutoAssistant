@@ -84,6 +84,12 @@ class ExecutionSession:
             raise ValueError("自动二级密码开关无效")
         if len(set(self.channels.values())) != len(self.channels):
             raise ValueError("1P与2P指向同一窗口，不能同时执行")
+        # 与 FAA 主窗口一致，在界面线程创建会话时读取系统 DPI。
+        from function.common.get_system_dpi import get_system_dpi
+
+        self.zoom_rate = get_system_dpi() / 96
+        if self.zoom_rate <= 0:
+            raise ValueError("无法取得有效的系统缩放倍率")
         self.remaining = set(self.channels)
         self.handles = {}
         self.queue = None
@@ -131,7 +137,7 @@ class ExecutionSession:
                     g_resources.fresh_resource_img()
                     faa_action_interface_jump.RESOURCE_P = g_resources.RESOURCE_P
                     control.check()
-                    T_ACTION_QUEUE_TIMER.set_zoom_rate(1.0)
+                    T_ACTION_QUEUE_TIMER.set_zoom_rate(self.zoom_rate)
                     T_ACTION_QUEUE_TIMER.start()
                     self.queue, _QUEUE_OWNER = T_ACTION_QUEUE_TIMER, self
                 except Exception as error:
