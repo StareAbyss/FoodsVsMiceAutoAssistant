@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from zipfile import ZipFile
 
-from function.common.update_state import write_packaged_update_state
+from function.common.update_state import run_git, write_packaged_update_state
 from function.common.distribution_layout import (
     PACKAGE_FOLDERS, PACKAGE_FILES, ROOT_ENTRY_DIRECTORY, ROOT_ENTRY_FILES,
     validate_source_entries, validate_distribution,
@@ -88,15 +88,26 @@ def read_project_version(project_root: Path) -> str:
 
 
 def distribution_archive_root(project_root: Path) -> Path:
-    """在维护机上使用统一归档区；其他环境可通过环境变量指定归档目录。"""
+    """正式产物统一归档到主项目根目录的 _dist；测试等特殊环境可显式指定目录。"""
     configured = os.environ.get("FAA_PACKAGE_ARCHIVE_DIR")
     if configured:
         return Path(configured).expanduser().resolve()
-    for parent in project_root.resolve().parents:
-        history = parent / "_Archive" / "FAA构建与发布历史" / "_dist"
-        if history.is_dir():
-            return history.resolve()
-    return project_root.parent / "_dist"
+
+    root = project_root.resolve()
+    if (root / ".git").is_file():
+        # Linked worktree 的 .git 指向共享仓库，归档不能留在将来会清理的临时工作树。
+        git_paths = run_git(root, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).splitlines()
+        if len(git_paths) != 2:
+            raise RuntimeError("无法确定 Git 工作树的主项目目录，请显式设置 FAA_PACKAGE_ARCHIVE_DIR")
+        git_dir, common_dir = (Path(value).resolve() for value in git_paths)
+        if git_dir != common_dir:
+            main_root = common_dir.parent
+            if (common_dir.name != ".git" or git_dir.parent != common_dir / "worktrees"
+                    or not (main_root / "LICENSE").is_file()):
+                raise RuntimeError("无法确定 Git 工作树的主项目目录，请显式设置 FAA_PACKAGE_ARCHIVE_DIR")
+            root = main_root
+
+    return root / "_dist"
 
 
 def distribution_zip_path(archive_dir: Path) -> Path:
