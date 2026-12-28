@@ -1747,6 +1747,14 @@ class CardEnhancerPrototype(QMainWindow):
             }}
             """
         )
+        # 等级下拉框按实际字体预留文字、箭头及弹出列表滚动条的宽度。
+        # 部分 Qt 风格的 sizeHint 会低估两位数选项，切换主题后也需重新计算。
+        for combo in (self.unbound_side_combo, self.enhancement_limit_combo,
+                      self.guild_level_combo, self.vip_level_combo):
+            metrics = QFontMetrics(combo.font())
+            text_width = max(metrics.horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+            scrollbar_width = combo.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, combo)
+            combo.setMinimumWidth(max(combo.sizeHint().width(), text_width + 24) + scrollbar_width)
         self.target_search_button.setIcon(
             create_qt_icon(self.palette().color(QPalette.ColorRole.ButtonText), "magnifier")
         )
