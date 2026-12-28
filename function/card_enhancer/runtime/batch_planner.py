@@ -292,7 +292,7 @@ class DemandLedger:
             self.clovers[index] = replace(grass, count=grass.count - 1)
         probability = None if main.random_source or any(side.random_source for side in sides) else planner.probability(card.star, sides)
         self.probability_unknown |= probability is None
-        # 中差卡未知成功率不冒充好卡；不确定时不计后续成功收益，但副卡消耗仍然确定。
+        # 随机卡包或缺失概率的组合不猜测；不确定时不计后续成功收益，但副卡消耗仍然确定。
         chance = 0.0 if probability is None else probability
         # 后续步骤只有此前的预计升级成功才可执行；失败/降星后真实循环会重新寻路。
         # 这是候选比较用的独立分支近似，不用于扣物品或承诺完成数量。
@@ -448,16 +448,16 @@ class BatchBPlanner(BPlanner):
         return batch
 
     def probability(self, star, sides):
-        """已知好卡使用原表；用户确认的0→1/1→2零星副卡为必成，其余未知不猜。"""
+        """按已知副卡品质估算；保留0→1/1→2零星副卡必成规则，未知品质不猜。"""
         if star <= 1 and len(sides) == 1 and sides[0].card.star == 0:
             return 1.0
-        if any(self.rules[value.card.precise_name[:-2]].quality != "good" for value in sides):
-            return None
         settings = self.plan["probability_settings"]
         stars = tuple(value.card.star for value in sides)
+        qualities = tuple(self.rules[value.card.precise_name[:-2]].quality for value in sides)
         return success_probability(star, stars + (None,) * (3 - len(stars)),
                                    self.plan["stages"][star]["clover_level"],
-                                   GUILD_BONUSES[settings["guild_house_level"]], VIP_BONUSES[settings["vip_level"]])
+                                   GUILD_BONUSES[settings["guild_house_level"]], VIP_BONUSES[settings["vip_level"]],
+                                   qualities=qualities + (None,) * (3 - len(qualities)))
 
     def _can_acquire_main(self, star):
         """是否存在直制主卡资源；随机来源在增量调度器中补充，不伪造配方库存。"""
