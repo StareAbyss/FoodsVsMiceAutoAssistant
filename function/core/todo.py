@@ -10,7 +10,7 @@ from function.core.qmw_task_plan_editor import init_db
 from function.scattered.resize_360_windows import batch_resize_window
 from function.scattered.split_task import load_tasks_from_db_and_create_puzzle
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from time import sleep
 
 import requests
@@ -2080,7 +2080,7 @@ class ThreadTodo(QThread):
                     result_list.append({
                         "time_spend": result_spend_time,
                         "is_used_key": is_used_key,
-                        "loot_dict_list": result_drop  # result_loot_dict_list = [{a掉落}, {b掉落}]
+                        "loot_dict_list": result_drop
                     })
 
                     # 时间
@@ -2135,18 +2135,12 @@ class ThreadTodo(QThread):
             return result_list, None
 
         def end_statistic_print(result_list):
-            """
-            结束后进行 本次 多本轮战的 战利品 统计和输出, 由于其统计为本次多本轮战, 故不能改变其位置
-            """
+            """输出本次单本轮战的正常场次、钥匙和耗时统计。"""
 
             CUS_LOGGER.debug("战斗数据, 最终统计: ")
             CUS_LOGGER.debug(str(result_list))
 
             valid_total_count = len(result_list)
-
-            # 如果没有正常完成的场次, 直接跳过统计输出的部分
-            if valid_total_count == 0:
-                return
 
             # 时间
             sum_time_spend = 0
@@ -2166,14 +2160,6 @@ class ThreadTodo(QThread):
                     *divmod(int(sum_time_spend), 60),
                     *divmod(int(average_time_spend), 60)
                 ))
-
-            if len(player) == 1:
-                # 单人
-                self.output_player_loot(player_id=pid_a, result_list=result_list)
-            else:
-                # 多人
-                self.output_player_loot(player_id=1, result_list=result_list)
-                self.output_player_loot(player_id=2, result_list=result_list)
 
         def main():
 
@@ -2208,8 +2194,9 @@ class ThreadTodo(QThread):
             if error_message:
                 return error_message
 
-            # 根据多次战斗结果组成的list 打印 1本n次 的汇总结果
-            end_statistic_print(result_list=result_list)
+            if result_list:
+                end_statistic_print(result_list=result_list)
+                self.output_battle_loot(player, result_list)
 
             if not stage_id.startswith("WB-") or len(result_list) == max_times:
                 SIGNAL.PRINT_TO_UI.emit(text=f"{title}{stage_id} {max_times}次 完成 ", color_level=5)
@@ -2219,75 +2206,46 @@ class ThreadTodo(QThread):
         return main()
 
     @staticmethod
-    def output_player_loot(player_id, result_list):
+    def output_battle_loot(player: list[int], result_list: list[dict]) -> None:
+        """在单本轮战结束时合并参战玩家的掉落，发送一条带详情的汇总。
+
+        Args:
+            player: 实际参战的玩家编号，房主在前。
+            result_list: 正常结束的各场战斗结果，掉落按玩家编号保存，识别失败时为 None。
         """
-        根据战斗的最终结果, 打印玩家战利品信息
-        :param player_id:  player_a, player_b int 1 2
-        :param result_list: [{一场战斗的信息}, ...]
-        :return:
-        关于 result_list
-        """
+        # 详情固定按 1P、2P 排列，不随房主切换。空字典表示没有掉落，仍属于有效识别。
+        categories = {"loots": "战利品", "chests": "宝箱"}
+        counts = {(pid, kind): Counter() for pid in sorted(player) for kind in categories}
+        valid_counts = Counter()
+        valid_rounds = 0
+        for result in result_list:
+            recognized = False
+            for (pid, kind), items in counts.items():
+                data = result["loot_dict_list"].get(pid, {}).get(kind)
+                if data is not None:
+                    items.update(data)
+                    valid_counts[pid, kind] += 1
+                    recognized = True
+            # 双人战斗只要有一方识别成功，就计入一场，避免按人数或掉落类型重复计数。
+            if recognized:
+                valid_rounds += 1
 
-        # 输入为
-        count_dict = {"loots": {}, "chests": {}}  # 汇总每个物品的总掉落
-        count_match_success_dict = {"loots": [], "chests": []}
+        json_path = os.path.join(PATHS["config"], "item_ranking_dag_graph.json")
+        ranking = ranking_read_data(json_path=json_path)["ranking"]
+        images = {}
+        for (pid, kind), items in counts.items():
+            # 排名表以外的物品按首次出现顺序附在末尾。
+            ordered = {name: items[name] for name in ranking if name in items}
+            ordered.update(items)
+            title = f"{pid}P {categories[kind]} · 有效识别 {valid_counts[pid, kind]} 场"
+            images[title] = create_drops_image(count_dict=ordered)
 
-        # 计数正确场次
-        for _, a_battle_data in enumerate(result_list):
-            for drop_type in ["loots", "chests"]:
-
-                data = a_battle_data["loot_dict_list"][player_id][drop_type]
-                # 如果标记为识别失败
-                if data is None:
-                    count_match_success_dict[drop_type].append(False)
-                    continue
-                count_match_success_dict[drop_type].append(True)
-
-                for key, value in data.items():
-                    if key in count_dict[drop_type].keys():
-                        count_dict[drop_type][key] += value
-                    else:
-                        count_dict[drop_type][key] = value
-
-        # 根据有向无环图的ranking_list 重新排序key
-
-        def ranking_reorder_dict(count_dict, ranking_list):
-            """
-            根据 ranking_list 对 count_dict 中的元素进行重新排序。
-
-            :param count_dict: 需要重新排序的字典
-            :param ranking_list: 排序依据的列表
-            :return: 重新排序后的字典
-            """
-            # 创建一个字典来存储排序后的结果
-            sorted_dict = {}
-
-            # 遍历 ranking_list 中的元素
-            for key in ranking_list:
-                if key in count_dict:
-                    sorted_dict[key] = count_dict[key]
-
-            # 将 count_dict 中不在 ranking_list 中的元素添加到排序后的字典中
-            for key in count_dict:
-                if key not in sorted_dict:
-                    sorted_dict[key] = count_dict[key]
-
-            return sorted_dict
-
-        json_path = os.path.join(PATHS["config"], 'item_ranking_dag_graph.json')
-        ranking_list = ranking_read_data(json_path=json_path)["ranking"]
-        for drop_type in ["loots", "chests"]:
-            count_dict[drop_type] = ranking_reorder_dict(
-                count_dict=count_dict[drop_type], ranking_list=ranking_list)
-
-        # 生成图片
-        text = "[{}P] 战利品合计掉落, 识别有效场次:{}".format(player_id, sum(count_match_success_dict["loots"]))
+        total = sum(items.total() for items in counts.values())
         SIGNAL.IMAGE_TO_UI.emit(
-            image=create_drops_image(count_dict=count_dict["loots"]), summary=text, player_id=player_id)
-
-        text = "[{}P] 宝箱合计掉落, 识别有效场次:{}".format(player_id, sum(count_match_success_dict["chests"]))
-        SIGNAL.IMAGE_TO_UI.emit(
-            image=create_drops_image(count_dict=count_dict["chests"]), summary=text, player_id=player_id)
+            image=images,
+            summary=f"有效识别场次{valid_rounds}场，总计{total}个物品。",
+            player_id=player[0] if len(player) == 1 else 0,
+        )
 
     def battle_1_n_n(self, quest_list, extra_title=None, need_lock=False, task_names=None) -> str | None:
         """

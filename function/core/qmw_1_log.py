@@ -66,11 +66,7 @@ class MidSignalPrint:
 
 
 class MidSignalImage:
-    """
-    模仿信号的类, 但其实本身完全不是信号, 是为了可以接受缺省参数而模仿的中间类,
-    该类的emit方法是 一个可以输入 numpy.ndarray 或 图片路径 并判断是否读取的方法
-    并调用信号发送真正的图片
-    """
+    """普通图片直接显示，掉落汇总将同一次战斗的图片绑定到一条日志。"""
 
     def __init__(self, signal_1, detail_signal):
         super().__init__()
@@ -78,26 +74,28 @@ class MidSignalImage:
         self.__detail_signal = detail_signal
 
     def emit(self, image, *, summary=None, player_id=0):
-        # 根据 路径 或者 numpy.ndarray 选择是否读取
-        if type(image) is not np.ndarray:
-            # 读取目标图像,中文路径兼容方案
-            image_ndarray = cv2.imdecode(buf=np.fromfile(file=image, dtype=np.uint8), flags=-1)
-        else:
-            image_ndarray = image
+        """接收图片路径、图像数组或按玩家和掉落类型命名的汇总图。"""
+        if not isinstance(image, (np.ndarray, dict)):
+            image = cv2.imdecode(buf=np.fromfile(file=image, dtype=np.uint8), flags=-1)
         if summary is None:
-            self.__signal_1.emit(image_ndarray)
+            self.__signal_1.emit(image)
             return
 
-        # 同一条跨线程消息携带汇总与不可变 PNG 内容，避免后续生成的图片覆盖旧链接。
-        try:
-            encoded_ok, encoded = cv2.imencode('.png', image_ndarray)
-            png = encoded.tobytes() if encoded_ok else b""
-        except cv2.error:
-            png = b""
+        # 在业务线程保存每张图的快照，避免后续战斗覆盖历史链接。
+        images = image if isinstance(image, dict) else {"": image}
+        details = []
+        for title, data in images.items():
+            try:
+                encoded_ok, encoded = cv2.imencode(".png", data)
+                png = encoded.tobytes() if encoded_ok else b""
+            except cv2.error:
+                # 保留失败图片的位置，其他玩家的图片仍可查看。
+                png = b""
+            details.append((title, png))
         route = current_log_route()
         if route is not None and player_id in (1, 2):
             route = route.for_player(player_id)
-        self.__detail_signal.emit(summary, png, player_id, route)
+        self.__detail_signal.emit(summary, tuple(details), route)
 
 
 class MidSignalDialog:
@@ -120,7 +118,7 @@ class QMainWindowLog(QMainWindowLoadUI):
     signal_dialog = pyqtSignal(str, str)  # 标题, 正文
     signal_print_to_ui_and_info_log = pyqtSignal(str, str, bool, bool, object, str)
     signal_image_to_ui = pyqtSignal(numpy.ndarray)
-    signal_drop_detail_to_ui = pyqtSignal(str, bytes, int, object)  # 汇总、PNG、玩家、并行批次归属
+    signal_drop_detail_to_ui = pyqtSignal(str, object, object)  # 汇总、带标题的图片、并行批次归属
 
     def __init__(self):
         # 继承父类构造方法
@@ -164,50 +162,65 @@ class QMainWindowLog(QMainWindowLoadUI):
         self.TextBrowser.clear()
         self._drop_details.clear()
 
-    @QtCore.pyqtSlot(str, bytes, int, object)
-    def drop_detail_to_ui(self, summary: str, png: bytes, player_id: int, route=None):
-        """将一次汇总与其 PNG 绑定到唯一的历史链接，仅在 GUI 线程处理。"""
+    @QtCore.pyqtSlot(str, object, object)
+    def drop_detail_to_ui(self, summary: str, details: tuple, route=None):
+        """将一组掉落图绑定到同一条历史链接，仅在 GUI 线程处理。"""
         browser = self.TextBrowser.browser_for(route)
         if browser is None:
             CUS_LOGGER.info(summary)
             return
         content = escape(summary)
-        if png:
+        if any(png for _, png in details):
             detail_id = uuid4().hex
-            self._drop_details[detail_id] = (summary, png)
+            self._drop_details[detail_id] = (summary, details)
             link_color = EXTRA.get_user_text_color(5)
-            content += f' <a href="faa:drop-detail/{detail_id}" style="color:#{link_color};">「点击查看掉落详情」</a>'
+            content += f'<a href="faa:drop-detail/{detail_id}" style="color:#{link_color};">点击查看掉落详情</a>'
         color = EXTRA.USER_TEXT_COLOR_SCHEMES[EXTRA.THEME][9]
         self._append_log_html(f'<span style="color:#{color};">{content}</span>', browser=browser)
         browser.verticalScrollBar().setValue(browser.verticalScrollBar().maximum())
         self.TextBrowser.verticalScrollBar().setValue(self.TextBrowser.verticalScrollBar().maximum())
         CUS_LOGGER.info(summary)
 
-    def show_drop_detail(self, summary: str, png: bytes):
-        """在独立非模态窗口中按原始像素显示，可滚动查看长图。"""
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(png, "PNG"):
-            return
-
+    def show_drop_detail(self, summary: str, details: tuple):
+        """按玩家展示战利品和宝箱，屏幕较窄时上下排列，保留原图尺寸。"""
         dialog = QtWidgets.QDialog(self)
         dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowTitle(summary)
         layout = QtWidgets.QVBoxLayout(dialog)
         scroll = QtWidgets.QScrollArea(dialog)
         scroll.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop)
-        image = QtWidgets.QLabel()
-        image.setPixmap(pixmap)
-        image.setFixedSize(pixmap.size())
-        scroll.setWidget(image)
+        content = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(content)
+        grid.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetFixedSize)
+        grid.setHorizontalSpacing(16)
+        available = self.screen().availableGeometry()
+        max_width = int(available.width() * 0.85)
+        rows_per_column = 2
+        for index, (title, png) in enumerate(details):
+            # 汇总图宽度相同，第一组排好后即可判断两列是否放得下。
+            if index == 2 and grid.sizeHint().width() * 2 + 48 > max_width:
+                rows_per_column = len(details)
+            column, row = divmod(index, rows_per_column)
+            if title:
+                grid.addWidget(QtWidgets.QLabel(title), row * 2, column)
+            image = QtWidgets.QLabel()
+            pixmap = QPixmap()
+            if pixmap.loadFromData(png, "PNG"):
+                image.setPixmap(pixmap)
+                image.setFixedSize(pixmap.size())
+            else:
+                image.setText("图片加载失败")
+            grid.addWidget(image, row * 2 + 1, column, QtCore.Qt.AlignmentFlag.AlignTop)
+        scroll.setWidget(content)
         layout.addWidget(scroll)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close, dialog)
         buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).setText("关闭")
         buttons.rejected.connect(dialog.close)
         layout.addWidget(buttons)
 
-        available = self.screen().availableGeometry()
-        dialog.resize(min(max(320, pixmap.width() + 48), int(available.width() * 0.85)),
-                      min(max(240, pixmap.height() + 96), int(available.height() * 0.85)))
+        size = content.sizeHint()
+        dialog.resize(min(max(320, size.width() + 48), max_width),
+                      min(max(240, size.height() + 96), int(available.height() * 0.85)))
         dialog.show()
 
     @staticmethod
