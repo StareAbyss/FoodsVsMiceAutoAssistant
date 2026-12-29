@@ -1,0 +1,198 @@
+{
+  "meta_data": {
+    "uuid": "6b77fd42-bf21-11f1-8c1e-e7309e3e041b",
+    "version": "1.0",
+    "faa_version": "v4.0.0",
+    "tips": "开发测试方案"
+  },
+  "mode": "material_rotation",
+  "enhancement_limit": 11,
+  "binding_policy": "bound_only",
+  "use_cards": [
+    "双层小笼包",
+    "煮蛋器投手",
+    "三线酒架",
+    "开水壶炸弹",
+    "热狗大炮",
+    "雷电长棍面包",
+    "双层冰冻小笼包",
+    "三向冰冻小笼包",
+    "巧克力面包",
+    "猫猫箱",
+    "樱桃反弹布丁",
+    "瓜皮护罩",
+    "菠萝爆炸面包",
+    "冰冻小笼包",
+    "酒瓶炸弹",
+    "双向水管",
+    "巧克力投手",
+    "色拉投手",
+    "香肠",
+    "鱼刺",
+    "火盆",
+    "换气扇",
+    "猫猫盒",
+    "汉堡包",
+    "小笼包",
+    "冰桶炸弹",
+    "老鼠夹子",
+    "面粉袋",
+    "咖啡喷壶",
+    "钢丝球",
+    "咖啡杯",
+    "水上茶杯"
+  ],
+  "allow_non_good_0_9": true,
+  "use_card_packs": true,
+  "probability_settings": {
+    "guild_house_level": 6,
+    "vip_level": 9
+  },
+  "stages": [
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "good",
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "good",
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        "1_or_2",
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        3,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        4,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        5,
+        null,
+        null
+      ],
+      "clover_level": 2
+    },
+    {
+      "subs": [
+        6,
+        null,
+        null
+      ],
+      "clover_level": 3
+    },
+    {
+      "subs": [
+        8,
+        6,
+        6
+      ],
+      "clover_level": 4
+    },
+    {
+      "subs": [
+        9,
+        7,
+        null
+      ],
+      "clover_level": 5
+    },
+    {
+      "subs": [
+        10,
+        8,
+        8
+      ],
+      "clover_level": 6
+    },
+    {
+      "subs": [
+        11,
+        9,
+        9
+      ],
+      "clover_level": 8
+    },
+    {
+      "subs": [
+        12,
+        10,
+        10
+      ],
+      "clover_level": 10
+    },
+    {
+      "subs": [
+        13,
+        11,
+        11
+      ],
+      "clover_level": 11
+    },
+    {
+      "subs": [
+        14,
+        null,
+        null
+      ],
+      "clover_level": 11
+    },
+    {
+      "subs": [
+        14,
+        null,
+        null
+      ],
+      "clover_level": 11
+    }
+  ],
+  "max_unbound_side_star": 0,
+  "allow_unbound_low_clovers": true,
+  "max_result_count": 28
+}

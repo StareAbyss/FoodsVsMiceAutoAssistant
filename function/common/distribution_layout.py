@@ -78,6 +78,16 @@ PACKAGE_FOLDERS = (
     ("resource", Path("resource"), set(), set(), {".pyc"}),
 )
 
+# 仅分发明确指定的内置强卡方案，不递归复制用户个人方案目录。
+CARD_ENHANCER_PRESET_FILES = (
+    "card_enhancer_plan/!默认.json",
+    "card_enhancer_plan/不绑-造副卡.json",
+    "card_enhancer_plan/绑定-目标卡.json",
+    "card_enhancer_plan/绑定-目标卡-开卡包.json",
+    "card_enhancer_plan/绑定-造副卡.json",
+    "card_enhancer_plan/绑定-造副卡-开卡包.json",
+)
+
 # 需要单独复制的固定文件，来源路径和成品路径保持一致。
 # 整个 config 已在 PACKAGE_FOLDERS 中处理，其中的普通配置文件无需在这里重复列举。
 # 日期变化的图像资源 Excel 由调用方选择后补入，因此也不写成这里的固定文件名。
@@ -92,6 +102,7 @@ PACKAGE_FILES = (
     "pyproject.toml",
     "uv.lock",
     UV_ARCHIVE,
+    *CARD_ENHANCER_PRESET_FILES,
 )
 
 # 成品的关键文件检查清单，路径均相对于“成品根目录”。
