@@ -1,0 +1,201 @@
+{
+  "meta_data": {
+    "uuid": "903a516b-0117-11f2-a57f-a6e290cd5e8d",
+    "version": "1.0",
+    "faa_version": "v4.0.0",
+    "tips": ""
+  },
+  "mode": "target_card_interrupt",
+  "enhancement_limit": 13,
+  "binding_policy": "bound_only",
+  "use_cards": [
+    "开水壶炸弹",
+    "双层小笼包",
+    "煮蛋器投手",
+    "三线酒架",
+    "热狗大炮",
+    "雷电长棍面包",
+    "双层冰冻小笼包",
+    "三向冰冻小笼包",
+    "巧克力面包",
+    "猫猫箱",
+    "樱桃反弹布丁",
+    "瓜皮护罩",
+    "菠萝爆炸面包",
+    "酒瓶炸弹",
+    "冰冻小笼包",
+    "双向水管",
+    "巧克力投手",
+    "色拉投手",
+    "汉堡包",
+    "香肠",
+    "鱼刺",
+    "火盆",
+    "换气扇",
+    "猫猫盒",
+    "麻辣串炸弹",
+    "三向小笼包",
+    "臭豆腐投手",
+    "关东煮喷锅",
+    "冰激凌",
+    "老鼠夹子",
+    "冰桶炸弹",
+    "面粉袋",
+    "咖啡喷壶",
+    "钢丝球",
+    "木塞子",
+    "油灯",
+    "棉花糖"
+  ],
+  "allow_non_good_0_9": true,
+  "use_card_packs": false,
+  "probability_settings": {
+    "guild_house_level": 6,
+    "vip_level": 9
+  },
+  "stages": [
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        1,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        3,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        4,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        5,
+        null,
+        null
+      ],
+      "clover_level": 2
+    },
+    {
+      "subs": [
+        6,
+        null,
+        null
+      ],
+      "clover_level": 3
+    },
+    {
+      "subs": [
+        8,
+        6,
+        6
+      ],
+      "clover_level": 4
+    },
+    {
+      "subs": [
+        9,
+        7,
+        null
+      ],
+      "clover_level": 5
+    },
+    {
+      "subs": [
+        10,
+        8,
+        8
+      ],
+      "clover_level": 6
+    },
+    {
+      "subs": [
+        11,
+        9,
+        9
+      ],
+      "clover_level": 8
+    },
+    {
+      "subs": [
+        12,
+        10,
+        10
+      ],
+      "clover_level": 9
+    },
+    {
+      "subs": [
+        13,
+        11,
+        11
+      ],
+      "clover_level": 11
+    },
+    {
+      "subs": [
+        14,
+        null,
+        null
+      ],
+      "clover_level": 11
+    },
+    {
+      "subs": [
+        14,
+        null,
+        null
+      ],
+      "clover_level": 11
+    }
+  ],
+  "max_unbound_side_star": 3,
+  "allow_unbound_low_clovers": true,
+  "target_card": "花火龙-0"
+}

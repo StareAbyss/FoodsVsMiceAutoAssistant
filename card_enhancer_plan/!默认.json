@@ -1,0 +1,170 @@
+{
+  "meta_data": {
+    "uuid": "00000000-0000-0000-0000-000000000000",
+    "version": "1.0",
+    "faa_version": "v3.2.0",
+    "tips": "B模式：推荐路径，所选素材好卡恰为9星的库存达到1张时停止；已有计入，超星不计。"
+  },
+  "mode": "material_rotation",
+  "enhancement_limit": 9,
+  "binding_policy": "bound_only",
+  "max_unbound_side_star": 0,
+  "use_cards": [
+    "瓜皮护罩",
+    "巧克力面包",
+    "冰冻小笼包",
+    "老鼠夹子"
+  ],
+  "allow_non_good_0_9": true,
+  "use_card_packs": false,
+  "probability_settings": {
+    "guild_house_level": 6,
+    "vip_level": 9
+  },
+  "stages": [
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "good",
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "good",
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        0,
+        null,
+        null
+      ],
+      "clover_level": 0,
+      "qualities": [
+        "good",
+        "medium",
+        "bad"
+      ]
+    },
+    {
+      "subs": [
+        1,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        3,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        3,
+        null,
+        null
+      ],
+      "clover_level": 0
+    },
+    {
+      "subs": [
+        5,
+        null,
+        null
+      ],
+      "clover_level": 2
+    },
+    {
+      "subs": [
+        6,
+        null,
+        null
+      ],
+      "clover_level": 3
+    },
+    {
+      "subs": [
+        8,
+        6,
+        6
+      ],
+      "clover_level": 4
+    },
+    {
+      "subs": [
+        9,
+        null,
+        null
+      ],
+      "clover_level": 5
+    },
+    {
+      "subs": [
+        10,
+        8,
+        8
+      ],
+      "clover_level": 6
+    },
+    {
+      "subs": [
+        11,
+        9,
+        9
+      ],
+      "clover_level": 8
+    },
+    {
+      "subs": [
+        12,
+        10,
+        10
+      ],
+      "clover_level": 10
+    },
+    {
+      "subs": [
+        13,
+        11,
+        11
+      ],
+      "clover_level": 11
+    },
+    {
+      "subs": [
+        14,
+        null,
+        null
+      ],
+      "clover_level": 11
+    },
+    {
+      "subs": [
+        14,
+        null,
+        null
+      ],
+      "clover_level": 11
+    }
+  ],
+  "max_result_count": 1
+}

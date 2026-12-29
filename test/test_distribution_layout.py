@@ -90,6 +90,8 @@ class DistributionLayoutTests(unittest.TestCase):
             self.assertFalse((release / "extra-entry.exe").exists())
             self.assertFalse((release / "config/settings.json").exists())
             self.assertFalse((release / "card_enhancer_plan/private.json").exists())
+            self.assertEqual({p.name for p in (release / "card_enhancer_plan").glob("*.json")},
+                             {'绑定-目标卡-开卡包.json', '绑定-造副卡.json', '绑定-目标卡.json', '绑定-造副卡-开卡包.json', '不绑-造副卡.json', '!默认.json'})
             self.assertTrue((release / "resource/card_enhancer/!默认.json").is_file())
             self.assertFalse((release / ".git").exists())
             self.assertFalse((release / "image_resource_db.local.json").exists())
