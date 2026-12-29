@@ -99,7 +99,8 @@ class BRunWorker(QThread):
             failed = True
             if feed is not None:
                 feed.update(phase=f"已停止：{error}", current_craft=None)
-            message = f"已停止：{error}。未确认的操作不会自动重试，请查看现场与证据。"
+            separator = "" if str(error).endswith(("。", "！", "？")) else "。"
+            message = f"已停止：{error}{separator}未确认的操作不会自动重试，请查看现场与证据。"
             self.message.emit(message)
             if stream is not None:
                 try:

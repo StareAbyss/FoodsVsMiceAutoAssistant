@@ -19,8 +19,8 @@ from function.card_enhancer.runtime.pack_runtime import PackRuntimeMixin
 from function.card_enhancer.runtime import frame_quality
 from function.card_enhancer.runtime.success_rates import UNKNOWN_RATES, read_success_rates
 from function.card_enhancer.runtime.enhancement_timing import (
-    POLL_INTERVAL, PLACEMENT_TIMEOUT, PROMPT_CHECKS, PROCESSING_CHECKS, RESULT_CHECKS, RESULT_SETTLE_DELAY,
-    VIEW_TIMEOUT, PAGE_TIMEOUT,
+    POLL_INTERVAL, PLACEMENT_TIMEOUT, CARD_PLACEMENT_TIMEOUT, PROMPT_CHECKS, PROCESSING_CHECKS,
+    RESULT_CHECKS, RESULT_SETTLE_DELAY, VIEW_TIMEOUT, PAGE_TIMEOUT,
 )
 from function.card_enhancer.runtime.visual_wait import VisualWaitTimedOut, wait_visual
 
@@ -691,7 +691,7 @@ class SynthesisRuntime(GridNavigationMixin, WorkbenchRuntimeMixin, PackRuntimeMi
                 return placed
             return None
 
-        return self._wait_visual(observe, page=PageKind.ENHANCE, timeout=PLACEMENT_TIMEOUT,
+        return self._wait_visual(observe, page=PageKind.ENHANCE, timeout=CARD_PLACEMENT_TIMEOUT,
                                  message=f"[强卡测试] [放卡] 卡槽{slot_index + 1}未放入正确卡片")
 
     def take_back_cards(self, confirmed_result=None):
